@@ -75,7 +75,7 @@ function StartCard({
       <Icon name={icon} size={20} className="welcome-card-icon" />
       <span className="welcome-card-title">{title}</span>
       <span className="welcome-card-desc">{desc}</span>
-      {hint && <span className="welcome-card-hint">{hint}</span>}
+      {hint && <span className="welcome-card-hint" dir="ltr">{hint}</span>}
     </button>
   )
 }
