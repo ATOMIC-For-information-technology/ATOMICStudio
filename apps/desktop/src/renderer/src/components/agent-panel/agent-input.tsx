@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react'
+import { useTranslation } from '../../i18n'
 
 interface Props {
   value: string
@@ -17,6 +18,7 @@ interface Props {
  */
 export function AgentInput({ value, busy, onChange, onSend, onStop }: Props): React.JSX.Element {
   const taRef = useRef<HTMLTextAreaElement>(null)
+  const { t } = useTranslation()
 
   // Auto-grow the textarea up to a cap as the user types.
   useEffect(() => {
@@ -34,7 +36,7 @@ export function AgentInput({ value, busy, onChange, onSend, onStop }: Props): Re
         ref={taRef}
         className="text-input textarea ap-textarea"
         rows={2}
-        placeholder="Describe what to build…"
+        placeholder={t('agent.input.placeholder')}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
@@ -46,10 +48,10 @@ export function AgentInput({ value, busy, onChange, onSend, onStop }: Props): Re
       />
       <div className="ap-input-row">
         <button className="btn btn-primary btn-block" disabled={!canSend} onClick={onSend}>
-          {busy ? 'Queue' : 'Start'}
+          {busy ? t('agent.input.queue') : t('agent.input.start')}
         </button>
-        <button className="btn ap-stop" disabled={!busy} onClick={onStop} title="Stop the current run">
-          Stop
+        <button className="btn ap-stop" disabled={!busy} onClick={onStop} title={t('agent.input.stopTitle')}>
+          {t('agent.input.stop')}
         </button>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Icon } from '../Icon'
 import type { AgentMode } from '../../../../shared/types'
+import { useTranslation } from '../../i18n'
 
 interface Props {
   busy: boolean
@@ -41,19 +42,11 @@ function useElapsed(startedAt: number | null): string | null {
  * "bypass permissions" state here would name a permission nothing ever asks for. The loop
  * branches on `req.mode` and nothing else (`agent.ts`), so two real modes exist and two show.
  */
-const MODES: { id: AgentMode; glyph: string; label: string; hint: string }[] = [
-  {
-    id: 'plan',
-    glyph: '⏸',
-    label: 'plan mode on',
-    hint: 'Reads, searches and proposes. Cannot write files, and cannot spend on image generation.'
-  },
-  {
-    id: 'build',
-    glyph: '⏵⏵',
-    label: 'accept edits on',
-    hint: 'Edits are written to disk as the agent works. A restore point is taken before the run, so the whole run undoes in one click.'
-  }
+/* The words for each mode (its label and its one-line explanation) live in the i18n dictionaries
+   under `agent.mode.<id>`, so they follow the chosen language; only the glyphs are fixed here. */
+const MODES: { id: AgentMode; glyph: string }[] = [
+  { id: 'plan', glyph: '⏸' },
+  { id: 'build', glyph: '⏵⏵' }
 ]
 
 /**
@@ -76,6 +69,10 @@ export function AgentHeader({ busy, title, mode, startedAt, onModeChange, onNewC
   const idx = MODES.findIndex((m) => m.id === mode)
   const current = idx === -1 ? MODES[1] : MODES[idx]
   const next = MODES[((idx === -1 ? 1 : idx) + 1) % MODES.length]
+  const { t, tf } = useTranslation()
+  const currentLabel = t(`agent.mode.${current.id}.label`)
+  const nextLabel = t(`agent.mode.${next.id}.label`)
+  const status = busy ? t('agent.status.running') : t('agent.status.ready')
 
   return (
     <header className="ap-header">
@@ -83,9 +80,9 @@ export function AgentHeader({ busy, title, mode, startedAt, onModeChange, onNewC
         <span className="ap-header-title" title={title}>
           <Icon name="robot" size={14} /> {title}
         </span>
-        <span className={`ap-running ${busy ? 'running' : 'ready'}`} title={`Agent status: ${busy ? 'Running' : 'Ready'}`}>
+        <span className={`ap-running ${busy ? 'running' : 'ready'}`} title={tf('agent.status.title', { status })}>
           <span className={`ap-running-dot ${busy ? 'pulse' : ''}`} />
-          {busy ? 'Running' : 'Ready'}
+          {status}
           {elapsed !== null && <span className="ap-elapsed">{elapsed}</span>}
         </span>
       </div>
@@ -94,15 +91,15 @@ export function AgentHeader({ busy, title, mode, startedAt, onModeChange, onNewC
           type="button"
           className={`ap-mode-cycle mode-${current.id}`}
           onClick={() => onModeChange(next.id)}
-          title={`${current.hint}\n\nClick to switch to: ${next.label}`}
-          aria-label={`Mode: ${current.label}. Activate to switch to ${next.label}.`}
+          title={tf('agent.mode.switchTitle', { hint: t(`agent.mode.${current.id}.hint`), next: nextLabel })}
+          aria-label={tf('agent.mode.aria', { current: currentLabel, next: nextLabel })}
         >
           <span className="ap-mode-glyph" aria-hidden="true">{current.glyph}</span>
-          <span className="ap-mode-label">{current.label}</span>
+          <span className="ap-mode-label">{currentLabel}</span>
         </button>
 
-        <button type="button" className="ap-icon-btn" onClick={onNewChat} disabled={busy} title="Start a new chat">
-          ＋ New
+        <button type="button" className="ap-icon-btn" onClick={onNewChat} disabled={busy} title={t('agent.newChatTitle')}>
+          {t('agent.newChat')}
         </button>
       </div>
     </header>

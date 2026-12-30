@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { execStream } from './terminal'
 import { binOverride } from './util'
+import { message, type Said } from '../shared/say'
 import type { LogLine } from '../shared/types'
 
 /**
@@ -29,15 +30,21 @@ export async function dockerAvailable(): Promise<boolean> {
 
 export type ComposeAction = 'up' | 'down' | 'ps'
 
+/** Why nothing was run, in the place the command's output would have been, with its note for the screen. */
+const refuse = (code: string): { ok: false; output: string; said: Said[] } => {
+  const { message: output, said } = message(`@tools.err.${code}`)
+  return { ok: false, output, said }
+}
+
 /** Run a compose action in the project, streaming output lines to the caller. */
 export async function composeRun(
   projectPath: string,
   action: ComposeAction,
   onLine: (line: LogLine) => void
-): Promise<{ ok: boolean; output: string }> {
-  if (!composeFile(projectPath)) return { ok: false, output: 'No docker-compose file in this project.' }
+): Promise<{ ok: boolean; output: string; said?: Said[] }> {
+  if (!composeFile(projectPath)) return refuse('noCompose')
   if (!(await dockerAvailable())) {
-    return { ok: false, output: 'Docker is not installed (or not on PATH). Install Docker Desktop and try again.' }
+    return refuse('noDocker')
   }
   const args = action === 'up' ? 'compose up -d' : action === 'down' ? 'compose down' : 'compose ps'
   const res = await execStream(`${DOCKER()} ${args}`, projectPath, onLine, 300_000).done

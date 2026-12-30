@@ -1,3 +1,4 @@
+import { mainTranslator } from './language'
 import { app, dialog, type BrowserWindow } from 'electron'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, extname, join, resolve } from 'node:path'
@@ -228,10 +229,10 @@ export function setTheme(id: unknown): Theme {
  */
 export async function installThemeFromFile(win: BrowserWindow | null): Promise<ThemeInstallResult> {
   const picked = await dialog.showOpenDialog(win ?? undefined!, {
-    title: 'Install a colour theme',
-    message: 'Pick a VS Code colour theme (.json). Colour themes are data — nothing in one runs.',
+    title: mainTranslator().t('menu.dialog.themeTitle'),
+    message: mainTranslator().t('menu.dialog.themeMessage'),
     properties: ['openFile'],
-    filters: [{ name: 'Colour theme', extensions: ['json'] }]
+    filters: [{ name: mainTranslator().t('menu.dialog.themeFilter'), extensions: ['json'] }]
   })
   if (picked.canceled || picked.filePaths.length === 0) return { ok: false, error: 'cancelled' }
   const src = picked.filePaths[0]
@@ -240,22 +241,32 @@ export async function installThemeFromFile(win: BrowserWindow | null): Promise<T
   try {
     raw = parseJsonc(readFileSync(src, 'utf8'))
   } catch (e) {
-    return { ok: false, error: `That file is not valid JSON: ${(e as Error).message}` }
+    const reason = (e as Error).message
+    return { ok: false, error: `That file is not valid JSON: ${reason}`, said: [{ code: '@settings.err.themeNotJson', vars: { reason } }] }
   }
 
   const fallbackName = basename(src, extname(src))
   const theme = isAtomicTheme(raw) ? ({ ...raw, source: 'installed' } as Theme) : undefined
-  const res = theme ? { ok: true, theme } : importVsCodeTheme(raw, fallbackName)
-  if (!res.ok || !res.theme) return { ok: false, error: res.error ?? 'That file is not a colour theme.' }
+  const res: ThemeInstallResult = theme ? { ok: true, theme } : importVsCodeTheme(raw, fallbackName)
+  if (!res.ok || !res.theme) {
+    return res.error
+      ? { ok: false, error: res.error, said: res.said }
+      : { ok: false, error: 'That file is not a colour theme.', said: [{ code: '@settings.err.themeNot' }] }
+  }
 
   if (BUILT_IN_THEMES.some((t) => t.id === res.theme!.id)) {
-    return { ok: false, error: `"${res.theme.name}" has the same id as a built-in theme. Rename it and try again.` }
+    return {
+      ok: false,
+      error: `"${res.theme.name}" has the same id as a built-in theme. Rename it and try again.`,
+      said: [{ code: '@settings.err.themeSameId', vars: { name: res.theme.name } }]
+    }
   }
 
   try {
     writeFileSync(join(themesDir(), `${res.theme.id}.json`), JSON.stringify(res.theme, null, 2), 'utf8')
   } catch (e) {
-    return { ok: false, error: `Could not save the theme: ${(e as Error).message}` }
+    const reason = (e as Error).message
+    return { ok: false, error: `Could not save the theme: ${reason}`, said: [{ code: '@settings.err.themeNotSaved', vars: { reason } }] }
   }
   audit('theme.install', `${res.theme.id} (${res.theme.name}) from ${src}`)
   return { ok: true, theme: res.theme }
@@ -264,16 +275,21 @@ export async function installThemeFromFile(win: BrowserWindow | null): Promise<T
 /** Remove an installed theme. Built-ins are refused rather than silently ignored. */
 export function removeTheme(id: string): ThemeInstallResult {
   if (BUILT_IN_THEMES.some((t) => t.id === id)) {
-    return { ok: false, error: 'Built-in themes cannot be removed.' }
+    return { ok: false, error: 'Built-in themes cannot be removed.', said: [{ code: '@settings.err.themeBuiltIn' }] }
   }
   const path = join(themesDir(), `${id}.json`)
   if (!existsSync(path)) {
-    return { ok: false, error: 'That theme came from an extension — uninstall the extension to remove it.' }
+    return {
+      ok: false,
+      error: 'That theme came from an extension — uninstall the extension to remove it.',
+      said: [{ code: '@settings.err.themeFromExtension' }]
+    }
   }
   try {
     rmSync(path)
   } catch (e) {
-    return { ok: false, error: `Could not remove the theme: ${(e as Error).message}` }
+    const reason = (e as Error).message
+    return { ok: false, error: `Could not remove the theme: ${reason}`, said: [{ code: '@settings.err.themeNotRemoved', vars: { reason } }] }
   }
   audit('theme.remove', id)
   // Removing the theme that is currently on would leave the window painted by a file that no longer

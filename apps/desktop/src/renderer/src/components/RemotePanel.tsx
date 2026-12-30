@@ -11,6 +11,8 @@ import type {
   WorkspaceManifest,
   WsSnapshotInfo
 } from '../../../shared/types'
+import { speak } from '../../../shared/say'
+import { useTranslation } from '../i18n'
 
 interface Props {
   onStateChange: (state: RemoteState) => void
@@ -36,6 +38,11 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
       return {}
     }
   })()
+
+  const { tr, codeDir } = useTranslation()
+  const { t, tf, tn } = tr
+  /** A box holding an address or a path reads left-to-right once something is in it; its Arabic hint does not. */
+  const boxDir = (value: string): 'ltr' | undefined => (value ? codeDir : undefined)
 
   const [host, setHost] = useState(saved.host ?? '')
   const [user, setUser] = useState(saved.user ?? 'root')
@@ -63,13 +70,13 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
       try {
         return await work()
       } catch (e) {
-        onMsg('err', e instanceof Error ? e.message : 'That action failed — the workspace may have disconnected.')
+        onMsg('err', e instanceof Error ? e.message : t('tools.remote.actionFailed'))
         return null
       } finally {
         setBusy(false)
       }
     },
-    [onMsg]
+    [onMsg, tr]
   )
   const [cwd, setCwd] = useState('')
   const [entries, setEntries] = useState<RemoteDirEntry[]>([])
@@ -113,8 +120,8 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
       setInviteToken(res.token)
       setInviteName('')
       void refreshTeam()
-    } else onMsg('err', res.error ?? 'Invite failed.')
-  }, [inviteName, inviteRole, onMsg, refreshTeam])
+    } else onMsg('err', speak(tr, res.said, res.error ?? t('tools.remote.inviteFailed')))
+  }, [inviteName, inviteRole, onMsg, refreshTeam, tr])
 
   const refreshSnaps = useCallback(async (wsId: string) => {
     setSnaps(await window.studio.wsSnapshots(wsId))
@@ -126,19 +133,19 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
       window.studio.wsSnapshot(activeWs.id, snapName.trim() || new Date().toLocaleString())
     )
     if (!res) return
-    onMsg(res.ok ? 'ok' : 'err', res.ok ? 'Snapshot saved — restore it any time.' : res.error ?? 'Snapshot failed.')
+    onMsg(res.ok ? 'ok' : 'err', res.ok ? t('tools.remote.snapSaved') : speak(tr, res.said, res.error ?? t('tools.remote.snapFailed')))
     setSnapName('')
     if (res.ok) void refreshSnaps(activeWs.id)
-  }, [activeWs, snapName, onMsg, refreshSnaps, withBusy])
+  }, [activeWs, snapName, onMsg, refreshSnaps, withBusy, tr])
 
   const restoreSnapshot = useCallback(
     async (snapId: string) => {
       if (!activeWs) return
       const res = await withBusy(() => window.studio.wsRestore(activeWs.id, snapId))
       if (!res) return
-      onMsg(res.ok ? 'ok' : 'err', res.ok ? 'Workspace restored to that snapshot.' : res.error ?? 'Restore failed.')
+      onMsg(res.ok ? 'ok' : 'err', res.ok ? t('tools.remote.restored') : speak(tr, res.said, res.error ?? t('tools.remote.restoreFailed')))
     },
-    [activeWs, onMsg, withBusy]
+    [activeWs, onMsg, withBusy, tr]
   )
 
   const forwardPort = useCallback(async () => {
@@ -147,11 +154,11 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
     const res = await withBusy(() => window.studio.tunnelOpen(port))
     if (!res) return
     if (res.ok && res.tunnel) {
-      onMsg('ok', `Port ${port} is now available at http://localhost:${res.tunnel.localPort}`)
+      onMsg('ok', tf('tools.remote.portReady', { port, url: tr.ltr(`http://localhost:${res.tunnel.localPort}`) }))
       setFwdPort('')
       setTunnels(await window.studio.tunnelList())
-    } else onMsg('err', res.error ?? 'Could not forward the port.')
-  }, [fwdPort, onMsg, withBusy])
+    } else onMsg('err', speak(tr, res.said, res.error ?? t('tools.remote.portFailed')))
+  }, [fwdPort, onMsg, withBusy, tr])
 
   const closeTunnel = useCallback(async (id: number) => {
     await window.studio.tunnelClose(id)
@@ -180,12 +187,12 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
       const res = await window.studio.wsDelete(w.id, w.kind === 'cloud')
       onMsg(res.ok ? 'ok' : 'err', res.ok
         ? w.kind === 'cloud'
-          ? `Deleted ${w.name} (cloud copy moved to trash for 7 days).`
-          : `Removed ${w.name} from the list — nothing on your server was deleted.`
-        : res.error ?? 'Delete failed.')
+          ? tf('tools.remote.deletedCloud', { name: tr.ltr(w.name) })
+          : tf('tools.remote.removedServer', { name: tr.ltr(w.name) })
+        : speak(tr, res.said, res.error ?? t('tools.remote.deleteFailed')))
       void refreshWs()
     },
-    [armedDelete, onMsg, refreshWs]
+    [armedDelete, onMsg, refreshWs, tr]
   )
 
   const createCompanyWs = useCallback(async () => {
@@ -214,15 +221,15 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
     )
     if (!res) return
     if (!res.ok) {
-      onMsg('err', res.error ?? 'Provisioning failed.')
+      onMsg('err', speak(tr, res.said, res.error ?? t('tools.remote.provisionFailed')))
       return
     }
-    onMsg('ok', `Workspace "${res.workspace?.name}" is ready on your server.`)
+    onMsg('ok', tf('tools.remote.readyServer', { name: tr.ltr(String(res.workspace?.name)) }))
     setWsView('list')
     setWsName('')
     setWsRepo('')
     void refreshWs()
-  }, [host, user, port, keyPath, root, confidential, allowExport, webhook, wsName, wsRepo, wsTemplate, wsAllowNonEmpty, onMsg, refreshWs, withBusy])
+  }, [host, user, port, keyPath, root, confidential, allowExport, webhook, wsName, wsRepo, wsTemplate, wsAllowNonEmpty, onMsg, refreshWs, withBusy, tr])
 
   const createCloudWs = useCallback(async () => {
     const res = await withBusy(async () => {
@@ -236,33 +243,33 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
     })
     if (!res) return
     if (!res.ok) {
-      onMsg('err', res.error ?? 'Could not create the cloud workspace.')
+      onMsg('err', speak(tr, res.said, res.error ?? t('tools.remote.cloudFailed')))
       return
     }
-    onMsg('ok', `Cloud workspace "${res.workspace?.name}" is ready.`)
+    onMsg('ok', tf('tools.remote.readyCloud', { name: tr.ltr(String(res.workspace?.name)) }))
     setWsView('list')
     setWsName('')
     void refreshWs()
-  }, [cloudUrl, cloudKey, wsName, wsTemplate, onMsg, refreshWs, withBusy])
+  }, [cloudUrl, cloudKey, wsName, wsTemplate, onMsg, refreshWs, withBusy, tr])
 
   const startApp = useCallback(async () => {
     if (!activeWs?.manifest?.startup) return
     const res = await withBusy(() => window.studio.wsExec(activeWs.id, activeWs.manifest!.startup!))
     if (!res) return
-    setCmdOut(res.output || (res.ok ? '(no output)' : 'failed'))
-  }, [activeWs, withBusy])
+    setCmdOut(speak(tr, res.said, res.output || t(res.ok ? 'tools.remote.noOutput' : 'tools.remote.runFailed')))
+  }, [activeWs, withBusy, tr])
 
   const shownWs = workspaces.filter(
     (w) => !wsSearch.trim() || w.name.toLowerCase().includes(wsSearch.trim().toLowerCase())
   )
 
   const ago = (ts: number | null): string => {
-    if (!ts) return 'never opened'
+    if (!ts) return t('tools.remote.neverOpened')
     const m = Math.round((Date.now() - ts) / 60000)
-    if (m < 2) return 'just now'
-    if (m < 60) return `${m} min ago`
+    if (m < 2) return t('tools.remote.justNow')
+    if (m < 60) return tn('tools.remote.minutes', m)
     const h = Math.round(m / 60)
-    return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`
+    return h < 48 ? tn('tools.remote.hours', h) : tn('tools.remote.days', Math.round(h / 24))
   }
 
   useEffect(() => {
@@ -286,11 +293,11 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
       const res = await withBusy(() => window.studio.wsOpen(id))
       if (!res) return
       if (!res.ok || !res.remote?.cfg) {
-        onMsg('err', res.error ?? 'Could not open the workspace.')
+        onMsg('err', speak(tr, res.said, res.error ?? t('tools.remote.openFailed')))
         return
       }
-      if (res.woke) onMsg('ok', 'Waking your workspace… connected.')
-      else onMsg('ok', 'Workspace opened — the code stays on the server.')
+      if (res.woke) onMsg('ok', t('tools.remote.waking'))
+      else onMsg('ok', t('tools.remote.opened'))
       setActiveWs({ id, manifest: res.manifest ?? null })
       void refreshSnaps(id)
       setConnected(true)
@@ -298,7 +305,7 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
       void list(res.remote.cfg.root)
       void refreshWs()
     },
-    [onMsg, onStateChange, list, refreshWs, refreshSnaps, withBusy]
+    [onMsg, onStateChange, list, refreshWs, refreshSnaps, withBusy, tr]
   )
 
   const connect = useCallback(async () => {
@@ -318,15 +325,15 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
     const res = await withBusy(() => window.studio.remoteConnect(cfg, policy))
     if (!res) return
     if (!res.ok) {
-      onMsg('err', res.error ?? 'Connection failed.')
+      onMsg('err', speak(tr, res.said, res.error ?? t('tools.remote.connectFailed')))
       return
     }
     localStorage.setItem(CFG_KEY, JSON.stringify({ ...cfg, confidential, allowExport, webhook }))
     setConnected(true)
-    onMsg('ok', `Connected to ${cfg.user}@${cfg.host} — the code stays on the server.`)
+    onMsg('ok', tf('tools.remote.connectedTo', { who: tr.ltr(`${cfg.user}@${cfg.host}`) }))
     onStateChange(await window.studio.remoteState())
     void list(cfg.root)
-  }, [host, user, port, keyPath, root, confidential, allowExport, webhook, onMsg, onStateChange, list, withBusy])
+  }, [host, user, port, keyPath, root, confidential, allowExport, webhook, onMsg, onStateChange, list, withBusy, tr])
 
   const disconnect = useCallback(async () => {
     await window.studio.remoteDisconnect()
@@ -343,8 +350,8 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
       activeWs ? window.studio.wsExec(activeWs.id, cmd.trim()) : window.studio.remoteExec(cmd.trim())
     )
     if (!res) return
-    setCmdOut(res.output || (res.ok ? '(no output)' : 'failed'))
-  }, [cmd, activeWs, withBusy])
+    setCmdOut(speak(tr, res.said, res.output || t(res.ok ? 'tools.remote.noOutput' : 'tools.remote.runFailed')))
+  }, [cmd, activeWs, withBusy, tr])
 
   /* One entry point for both mouse and keyboard. The rows used to be `<div onClick>` with no role,
      no tabIndex and no key handler — mouse-only, which `.tree-row`'s own `:focus-visible` rule in
@@ -355,25 +362,28 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
     else onOpenRemoteFile(`${cwd}/${e.name}`)
   }
 
+  /** The server names the role; one we have no word for is shown as it came. */
+  const roleName = (role: string): string => (['owner', 'editor', 'viewer'].includes(role) ? t(`tools.remote.role.${role}`) : role)
+
   const parent = (p: string): string => p.split('/').slice(0, -1).join('/') || '/'
 
   return (
-    <div className="remote-drawer panel-pane">
+    <div className="remote-drawer panel-pane" dir={codeDir ? 'rtl' : undefined}>
       <div className="logs-body remote-body">
         {/* ===== ATOMIC Workspaces home ===== */}
         {!connected && (
           <div className="ws-home">
             <div className="git-heading">
-              Workspaces
+              {t('tools.remote.home')}
               <input
                 className="text-input ws-search"
-                placeholder="Search…"
+                placeholder={t('tools.remote.search')}
                 value={wsSearch}
                 onChange={(e) => setWsSearch(e.target.value)}
               />
               <span className="spacer" />
               <button className="btn btn-sm btn-primary" onClick={() => setWsView(wsView === 'choose' ? 'list' : 'choose')}>
-                + New workspace
+                {t('tools.remote.newWorkspace')}
               </button>
             </div>
 
@@ -382,27 +392,23 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
                 {/* The card stays a plain container and the button inside it is the real control —
                     a whole card as one giant <button> can't legally hold the button it displays. */}
                 <div className="ws-card" onClick={() => setWsView('newCompany')}>
-                  <div className="ws-card-title">Your own server</div>
-                  <div className="ws-price">Free · unlimited</div>
+                  <div className="ws-card-title">{t('tools.remote.ownTitle')}</div>
+                  <div className="ws-price">{t('tools.remote.ownPrice')}</div>
                   <p className="muted small">
-                    Point Studio at any server you already pay for — we set up the workspace over a
-                    secure connection in about 2 minutes. Your code stays on your machine and never
-                    touches ATOMIC's servers. Free ATOMIC AI included.
+                    {t('tools.remote.ownBody')}
                   </p>
                   <button type="button" className="btn btn-block" onClick={() => setWsView('newCompany')}>
-                    Use my server
+                    {t('tools.remote.ownUse')}
                   </button>
                 </div>
                 <div className="ws-card ws-card-cloud" onClick={() => setWsView('newCloud')}>
                   <div className="ws-card-title">ATOMIC Cloud</div>
-                  <div className="ws-price">$9/month · flat</div>
+                  <div className="ws-price">{t('tools.remote.cloudPrice')}</div>
                   <p className="muted small">
-                    A ready-to-go computer in the cloud for one project — $9 a month, flat. Open your
-                    laptop anywhere and it's exactly where you left it. No meters, no credits, no
-                    surprise bills. Ever.
+                    {t('tools.remote.cloudBody')}
                   </p>
                   <button type="button" className="btn btn-primary btn-block" onClick={() => setWsView('newCloud')}>
-                    Create cloud workspace
+                    {t('tools.remote.cloudCreate')}
                   </button>
                 </div>
               </div>
@@ -410,60 +416,60 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
 
             {wsView === 'newCompany' && (
               <div className="remote-form ws-newform">
-                <div className="git-heading">New workspace on your server</div>
+                <div className="git-heading">{t('tools.remote.newOnServer')}</div>
                 <div className="remote-grid">
-                  <input className="text-input" placeholder="Workspace name" value={wsName} onChange={(e) => setWsName(e.target.value)} />
-                  <input className="text-input" placeholder="User" value={user} onChange={(e) => setUser(e.target.value)} />
-                  <input className="text-input" placeholder="Port" value={port} onChange={(e) => setPort(e.target.value)} />
-                  <input className="text-input" placeholder="SSH key path" value={keyPath} onChange={(e) => setKeyPath(e.target.value)} />
-                  <input className="text-input remote-wide" placeholder="Server address (e.g. 203.0.113.20 or my.aws.host)" value={host} onChange={(e) => setHost(e.target.value)} />
-                  <input className="text-input remote-wide" placeholder="New workspace folder on the server (e.g. /srv/work/myapp)" value={root} onChange={(e) => setRoot(e.target.value)} />
-                  <input className="text-input remote-wide" placeholder="Git repository to clone (optional, https://…)" value={wsRepo} onChange={(e) => setWsRepo(e.target.value)} />
+                  <input className="text-input" placeholder={t('tools.remote.name')} value={wsName} onChange={(e) => setWsName(e.target.value)} />
+                  <input className="text-input" placeholder={t('tools.remote.user')} dir={boxDir(user)} value={user} onChange={(e) => setUser(e.target.value)} />
+                  <input className="text-input" placeholder={t('tools.remote.port')} dir={boxDir(port)} value={port} onChange={(e) => setPort(e.target.value)} />
+                  <input className="text-input" placeholder={t('tools.remote.keyPath')} dir={boxDir(keyPath)} value={keyPath} onChange={(e) => setKeyPath(e.target.value)} />
+                  <input className="text-input remote-wide" placeholder={t('tools.remote.host')} dir={boxDir(host)} value={host} onChange={(e) => setHost(e.target.value)} />
+                  <input className="text-input remote-wide" placeholder={t('tools.remote.newFolder')} dir={boxDir(root)} value={root} onChange={(e) => setRoot(e.target.value)} />
+                  <input className="text-input remote-wide" placeholder={t('tools.remote.repo')} dir={boxDir(wsRepo)} value={wsRepo} onChange={(e) => setWsRepo(e.target.value)} />
                 </div>
                 {!wsRepo.trim() && (
                   <label className="settings-toggle">
-                    Starter template:
+                    {t('tools.remote.template')}
                     <select className="text-input ws-template" value={wsTemplate} onChange={(e) => setWsTemplate(e.target.value)}>
-                      <option value="static-html">Simple website (static-html)</option>
-                      <option value="">Empty folder</option>
+                      <option value="static-html">{t('tools.remote.templateHtml')}</option>
+                      <option value="">{t('tools.remote.templateEmpty')}</option>
                     </select>
                   </label>
                 )}
                 <label className="settings-toggle">
                   <input type="checkbox" checked={confidential} onChange={(e) => setConfidential(e.target.checked)} />
-                  Confidential mode — server code may only use company-approved AI
+                  {t('tools.remote.confidential')}
                 </label>
                 <label className="settings-toggle">
                   <input type="checkbox" checked={!allowExport} onChange={(e) => setAllowExport(!e.target.checked)} />
-                  Block copying / downloading source out of Studio (audited)
+                  {t('tools.remote.blockExport')}
                 </label>
                 <label className="settings-toggle">
                   <input type="checkbox" checked={wsAllowNonEmpty} onChange={(e) => setWsAllowNonEmpty(e.target.checked)} />
-                  Allow a non-empty folder (only if you know what's in it)
+                  {t('tools.remote.allowNonEmpty')}
                 </label>
                 <div className="git-row">
                   <button className="btn btn-primary" onClick={createCompanyWs} disabled={busy || !host.trim() || !root.trim()}>
-                    {busy ? 'Provisioning…' : 'Create workspace'}
+                    {t(busy ? 'tools.remote.provisioning' : 'tools.remote.create')}
                   </button>
-                  <button className="btn" onClick={() => setWsView('choose')} disabled={busy}>Back</button>
+                  <button className="btn" onClick={() => setWsView('choose')} disabled={busy}>{t('tools.remote.back')}</button>
                 </div>
               </div>
             )}
 
             {wsView === 'newCloud' && (
               <div className="remote-form ws-newform">
-                <div className="git-heading">New ATOMIC Cloud workspace</div>
+                <div className="git-heading">{t('tools.remote.newCloud')}</div>
                 <p className="muted small">
-                  $9/month flat — never metered, never credits, no surprise bills. Your ATOMIC Cloud
-                  server address and access key come with your subscription.
+                  {t('tools.remote.newCloudNote')}
                 </p>
                 <div className="remote-grid">
-                  <input className="text-input remote-wide" placeholder="Workspace name" value={wsName} onChange={(e) => setWsName(e.target.value)} />
-                  <input className="text-input remote-wide" placeholder="ATOMIC Cloud server (e.g. https://cloud.atomic.limited)" value={cloudUrl} onChange={(e) => setCloudUrl(e.target.value)} />
+                  <input className="text-input remote-wide" placeholder={t('tools.remote.name')} value={wsName} onChange={(e) => setWsName(e.target.value)} />
+                  <input className="text-input remote-wide" placeholder={t('tools.remote.cloudServer')} dir={boxDir(cloudUrl)} value={cloudUrl} onChange={(e) => setCloudUrl(e.target.value)} />
                   <input
                     className="text-input remote-wide"
                     type="password"
-                    placeholder={cloudHasKey ? 'Access key (saved — leave empty to keep)' : 'Access key'}
+                    placeholder={t(cloudHasKey ? 'tools.remote.accessKeySaved' : 'tools.remote.accessKey')}
+                    dir={boxDir(cloudKey)}
                     value={cloudKey}
                     onChange={(e) => setCloudKey(e.target.value)}
                   />
@@ -473,9 +479,9 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
                     {/* This button doesn't charge anything — the subscription is bought separately
                         and its key is pasted above. A price on the button implied a purchase that
                         isn't happening here. */}
-                    {busy ? 'Creating…' : 'Create workspace'}
+                    {t(busy ? 'tools.remote.creating' : 'tools.remote.create')}
                   </button>
-                  <button className="btn" onClick={() => setWsView('choose')} disabled={busy}>Back</button>
+                  <button className="btn" onClick={() => setWsView('choose')} disabled={busy}>{t('tools.remote.back')}</button>
                 </div>
               </div>
             )}
@@ -483,73 +489,72 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
             {wsView === 'list' && cloudRole === 'owner' && (
               <div className="team-section">
                 <div className="git-heading">
-                  Team
-                  <span className="muted small">share your cloud workspaces</span>
+                  {t('tools.remote.team')}
+                  <span className="muted small">{t('tools.remote.teamNote')}</span>
                 </div>
                 {team.map((m) => (
                   <div key={m.name} className="snap-row">
                     <span className="snap-name">{m.name}</span>
-                    <span className={`ws-badge ${m.role === 'viewer' ? 'ws-badge-server' : 'ws-badge-cloud'}`}>{m.role}</span>
+                    <span className={`ws-badge ${m.role === 'viewer' ? 'ws-badge-server' : 'ws-badge-cloud'}`}>{roleName(m.role)}</span>
                     <button className="btn btn-sm" onClick={() => void window.studio.wsTeamRevoke(m.name).then(refreshTeam)}>
-                      Revoke
+                      {t('tools.remote.revoke')}
                     </button>
                   </div>
                 ))}
                 <div className="git-row">
-                  <input className="text-input" placeholder="Teammate name" value={inviteName} onChange={(e) => setInviteName(e.target.value)} />
+                  <input className="text-input" placeholder={t('tools.remote.teammate')} value={inviteName} onChange={(e) => setInviteName(e.target.value)} />
                   <select className="text-input ws-template" value={inviteRole} onChange={(e) => setInviteRole(e.target.value as 'editor' | 'viewer')}>
-                    <option value="editor">Can edit</option>
-                    <option value="viewer">View only</option>
+                    <option value="editor">{t('tools.remote.canEdit')}</option>
+                    <option value="viewer">{t('tools.remote.viewOnly')}</option>
                   </select>
                   <button className="btn btn-sm btn-primary" onClick={invite} disabled={!inviteName.trim()}>
-                    Invite
+                    {t('tools.remote.invite')}
                   </button>
                 </div>
                 {inviteToken && (
                   <div className="ok-box invite-token">
-                    Access key for your teammate (shown once): <code>{inviteToken}</code>
-                    <button className="btn btn-sm" onClick={() => setInviteToken(null)}>Done</button>
+                    {t('tools.remote.tokenOnce')}<code dir={codeDir}>{inviteToken}</code>
+                    <button className="btn btn-sm" onClick={() => setInviteToken(null)}>{t('tools.remote.done')}</button>
                   </div>
                 )}
               </div>
             )}
             {wsView === 'list' && cloudRole && cloudRole !== 'owner' && (
-              <div className="muted small">Signed in to ATOMIC Cloud as <b>{cloudRole}</b>{cloudRole === 'viewer' ? ' — view-only access.' : '.'}</div>
+              <div className="muted small">{t('tools.remote.signedInAs')}<b>{roleName(cloudRole)}</b>{cloudRole === 'viewer' ? t('tools.remote.viewOnlyAccess') : '.'}</div>
             )}
             {wsView === 'list' && subscribe?.link && (
               <div className="git-row">
                 <button className="btn btn-sm btn-primary" onClick={() => void window.studio.openExternal(subscribe.link!)}>
-                  Subscribe — {subscribe.price}
+                  {tf('tools.remote.subscribe', { price: tr.ltr(subscribe.price) })}
                 </button>
               </div>
             )}
             {wsView === 'list' && (
               <div className="muted small private-server-note">
-                Need a whole private box? <b>Private ATOMIC Server</b> — $149/month flat, unlimited workspaces & teammates on dedicated hardware. Contact ATOMIC.
+                {t('tools.remote.privateAsk')}<b>Private ATOMIC Server</b>{t('tools.remote.privateBody')}
               </div>
             )}
             {wsView === 'list' && (
               <div className="ws-list">
                 {shownWs.length === 0 && (
                   <div className="muted small">
-                    No workspaces yet. Press <b>+ New workspace</b> — your own server is free and
-                    unlimited, ATOMIC Cloud is $9/month flat.
+                    {t('tools.remote.emptyA')}<b>{t('tools.remote.newWorkspace')}</b>{t('tools.remote.emptyB')}
                   </div>
                 )}
                 {shownWs.map((w) => (
                   <div key={w.id} className="ws-row">
                     <span className={`ws-badge ${w.kind === 'cloud' ? 'ws-badge-cloud' : 'ws-badge-server'}`}>
-                      {w.kind === 'cloud' ? 'ATOMIC Cloud' : 'Your server'}
+                      {w.kind === 'cloud' ? 'ATOMIC Cloud' : t('tools.remote.yourServer')}
                     </span>
                     <span className="ws-name" title={`${w.cfg.user}@${w.cfg.host}:${w.cfg.root}`}>{w.name}</span>
-                    <span className={`ws-state ws-state-${w.state}`}>{w.state}</span>
+                    <span className={`ws-state ws-state-${w.state}`}>{t(`tools.remote.state.${w.state}`)}</span>
                     <span className="muted small ws-ago">{ago(w.lastOpened)}</span>
                     <span className="spacer" />
                     <button className="btn btn-sm btn-primary" onClick={() => void openWs(w.id)} disabled={busy}>
-                      Open
+                      {t('tools.remote.open')}
                     </button>
                     <button className="btn btn-sm" onClick={() => void deleteWs(w)} disabled={busy}>
-                      {armedDelete === w.id ? 'Confirm delete' : 'Delete'}
+                      {t(armedDelete === w.id ? 'tools.remote.confirmDelete' : 'tools.remote.delete')}
                     </button>
                   </div>
                 ))}
@@ -560,38 +565,38 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
 
         {!connected ? (
           <div className="remote-form">
-            <div className="git-heading">Advanced: connect directly to a server folder (SSH)</div>
+            <div className="git-heading">{t('tools.remote.advanced')}</div>
             <div className="remote-grid">
-              <input className="text-input" placeholder="Server address (e.g. 203.0.113.20 or my.aws.host)" value={host} onChange={(e) => setHost(e.target.value)} />
-              <input className="text-input" placeholder="User" value={user} onChange={(e) => setUser(e.target.value)} />
-              <input className="text-input" placeholder="Port" value={port} onChange={(e) => setPort(e.target.value)} />
-              <input className="text-input" placeholder="SSH key path" value={keyPath} onChange={(e) => setKeyPath(e.target.value)} />
-              <input className="text-input remote-wide" placeholder="Project folder on the server (e.g. /var/www/app)" value={root} onChange={(e) => setRoot(e.target.value)} />
-              <input className="text-input remote-wide" placeholder="Fraud-report webhook URL (optional)" value={webhook} onChange={(e) => setWebhook(e.target.value)} />
+              <input className="text-input" placeholder={t('tools.remote.host')} dir={boxDir(host)} value={host} onChange={(e) => setHost(e.target.value)} />
+              <input className="text-input" placeholder={t('tools.remote.user')} dir={boxDir(user)} value={user} onChange={(e) => setUser(e.target.value)} />
+              <input className="text-input" placeholder={t('tools.remote.port')} dir={boxDir(port)} value={port} onChange={(e) => setPort(e.target.value)} />
+              <input className="text-input" placeholder={t('tools.remote.keyPath')} dir={boxDir(keyPath)} value={keyPath} onChange={(e) => setKeyPath(e.target.value)} />
+              <input className="text-input remote-wide" placeholder={t('tools.remote.folder')} dir={boxDir(root)} value={root} onChange={(e) => setRoot(e.target.value)} />
+              <input className="text-input remote-wide" placeholder={t('tools.remote.webhook')} dir={boxDir(webhook)} value={webhook} onChange={(e) => setWebhook(e.target.value)} />
             </div>
             <label className="settings-toggle">
               <input type="checkbox" checked={confidential} onChange={(e) => setConfidential(e.target.checked)} />
-              Confidential mode — server code may only use company-approved AI (local/own hub)
+              {t('tools.remote.confidentialLocal')}
             </label>
             <label className="settings-toggle">
               <input type="checkbox" checked={!allowExport} onChange={(e) => setAllowExport(!e.target.checked)} />
-              Block copying / downloading source out of Studio (audited)
+              {t('tools.remote.blockExport')}
             </label>
             <button className="btn btn-primary" onClick={connect} disabled={busy || !host.trim() || !root.trim()}>
-              {busy ? 'Connecting…' : 'Connect'}
+              {t(busy ? 'tools.remote.connecting' : 'tools.remote.connect')}
             </button>
           </div>
         ) : (
           <div className="remote-connected">
             <div className="remote-files">
               <div className="git-heading">
-                <button className="btn btn-sm" onClick={() => void list(parent(cwd))} disabled={cwd === '/' || busy}><Icon name="arrow-up" size={11} /> Up</button>
-                <span className="remote-cwd">{cwd}</span>
+                <button className="btn btn-sm" onClick={() => void list(parent(cwd))} disabled={cwd === '/' || busy}><Icon name="arrow-up" size={11} /> {t('tools.remote.up')}</button>
+                <span className="remote-cwd" dir={codeDir}>{cwd}</span>
                 <span className="spacer" />
-                <button className="btn btn-sm" onClick={() => void window.studio.reportFraud('Manual report from Studio').then((r) => onMsg(r.ok ? 'ok' : 'err', r.delivered ? 'Report sent to your company.' : r.error ?? 'Logged locally (no webhook set).'))}>
-                  <Icon name="flag" size={11} /> Report
+                <button className="btn btn-sm" onClick={() => void window.studio.reportFraud('Manual report from Studio').then((r) => onMsg(r.ok ? 'ok' : 'err', r.delivered ? t('tools.remote.reportSent') : r.error ?? t('tools.remote.reportLogged')))}>
+                  <Icon name="flag" size={11} /> {t('tools.remote.report')}
                 </button>
-                <button className="btn btn-sm" onClick={disconnect}>Disconnect</button>
+                <button className="btn btn-sm" onClick={disconnect}>{t('tools.remote.disconnect')}</button>
               </div>
               {entries.map((e) => (
                 <div
@@ -611,10 +616,10 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
                   <span className="tree-icon" aria-hidden="true">
                     <Icon name={e.isDir ? 'folder' : 'file'} size={14} />
                   </span>
-                  <span className="tree-name">{e.name}</span>
+                  <span className="tree-name" dir={codeDir}>{e.name}</span>
                 </div>
               ))}
-              {entries.length === 0 && <div className="muted small">Empty folder.</div>}
+              {entries.length === 0 && <div className="muted small">{t('tools.remote.emptyFolder')}</div>}
             </div>
             <div className="remote-exec">
               {activeWs && (
@@ -622,12 +627,12 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
                   <div className="git-row">
                     <input
                       className="text-input"
-                      placeholder="Snapshot name (optional)"
+                      placeholder={t('tools.remote.snapName')}
                       value={snapName}
                       onChange={(e) => setSnapName(e.target.value)}
                     />
-                    <button className="btn btn-sm" onClick={takeSnapshot} disabled={busy} title="Save a restore point of the whole workspace">
-                      Snapshot
+                    <button className="btn btn-sm" onClick={takeSnapshot} disabled={busy} title={t('tools.remote.snapTitle')}>
+                      {t('tools.remote.snapshot')}
                     </button>
                   </div>
                   {snaps.length > 0 && (
@@ -635,9 +640,9 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
                       {snaps.slice(0, 5).map((sn) => (
                         <div key={sn.id} className="snap-row">
                           <span className="snap-name" title={sn.description}>{sn.name}</span>
-                          <span className="muted small">{new Date(sn.ts).toLocaleString()}</span>
+                          <span className="muted small">{new Date(sn.ts).toLocaleString(tr.locale === 'ar' ? 'ar-u-nu-latn' : undefined)}</span>
                           <button className="btn btn-sm" onClick={() => void restoreSnapshot(sn.id)} disabled={busy}>
-                            Restore
+                            {t('tools.remote.restore')}
                           </button>
                         </div>
                       ))}
@@ -646,19 +651,19 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
                   <div className="git-row">
                     <input
                       className="text-input"
-                      placeholder="Forward a port (e.g. 3000)"
+                      placeholder={t('tools.remote.forwardHint')}
                       value={fwdPort}
                       onChange={(e) => setFwdPort(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && void forwardPort()}
                     />
                     <button className="btn btn-sm" onClick={forwardPort} disabled={busy || !fwdPort.trim()}>
-                      Forward
+                      {t('tools.remote.forward')}
                     </button>
                   </div>
-                  {tunnels.map((t) => (
-                    <div key={t.id} className="snap-row">
-                      <span className="snap-name">localhost:{t.localPort} ← server:{t.remotePort}</span>
-                      <button className="btn btn-sm" onClick={() => void closeTunnel(t.id)}>Close</button>
+                  {tunnels.map((tunnel) => (
+                    <div key={tunnel.id} className="snap-row">
+                      <span className="snap-name">{tf('tools.remote.tunnel', { local: tr.ltr(`localhost:${tunnel.localPort}`), port: tunnel.remotePort })}</span>
+                      <button className="btn btn-sm" onClick={() => void closeTunnel(tunnel.id)}>{t('tools.remote.close')}</button>
                     </div>
                   ))}
                 </div>
@@ -666,22 +671,22 @@ export function RemotePanel({ onStateChange, onOpenRemoteFile, onMsg }: Props): 
               {activeWs?.manifest?.startup && (
                 <div className="git-row">
                   <button className="btn btn-sm btn-primary" onClick={startApp} disabled={busy} title={activeWs.manifest.startup}>
-                    <Icon name="play" size={11} /> Start app
+                    <Icon name="play" size={11} /> {t('tools.remote.startApp')}
                   </button>
-                  <span className="muted small">{activeWs.manifest.framework ?? ''} · {activeWs.manifest.startup}</span>
+                  <span className="muted small" dir={codeDir}>{activeWs.manifest.framework ?? ''} · {activeWs.manifest.startup}</span>
                 </div>
               )}
               <div className="git-row">
                 <input
                   className="text-input"
-                  placeholder="Run a command on the server (in the project folder)"
+                  placeholder={t('tools.remote.command')} dir={boxDir(cmd)}
                   value={cmd}
                   onChange={(e) => setCmd(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && void runCmd()}
                 />
-                <button className="btn btn-sm" onClick={runCmd} disabled={busy || !cmd.trim()}>Run</button>
+                <button className="btn btn-sm" onClick={runCmd} disabled={busy || !cmd.trim()}>{t('tools.remote.run')}</button>
               </div>
-              {cmdOut && <pre className="remote-out">{cmdOut}</pre>}
+              {cmdOut && <pre className="remote-out" dir={codeDir}>{cmdOut}</pre>}
             </div>
           </div>
         )}

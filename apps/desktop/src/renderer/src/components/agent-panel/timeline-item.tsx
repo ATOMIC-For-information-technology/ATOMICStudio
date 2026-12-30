@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import type { TimelineStep } from './types'
 import { Icon, type IconName } from '../Icon'
+import { useTranslation, type Translator } from '../../i18n'
 
 // One mark per tool. This column exists to tell tools apart at a glance, so no two share a mark —
 // run_command and run_preview once both rendered ▶ and were indistinguishable here.
@@ -14,34 +15,23 @@ const TOOL_ICON: Record<string, IconName> = {
   run_preview: 'monitor'
 }
 
-const PLURAL_VERB: Record<string, string> = {
-  list_files: 'Indexed repository',
-  read_file: 'Read',
-  search_files: 'Searched',
-  run_command: 'Ran',
-  write_file: 'Wrote',
-  apply_staged: 'Applied',
-  run_preview: 'Started preview'
-}
+/** The tools the dictionaries have a sentence for (`agent.timeline.step.*` / `.repeated.*`). */
+const KNOWN_TOOLS = new Set(['list_files', 'read_file', 'search_files', 'run_command', 'write_file', 'apply_staged', 'run_preview'])
 
-/** A pretty, human label for a tool step — pluralized when several identical calls grouped into one row. */
-const label = (step: TimelineStep): string => {
-  const d = step.detail
+/**
+ * A pretty, human label for a tool step — "Read src/app.js", or "Read 4 times" when several identical
+ * calls were grouped into one row. The wording comes from the dictionaries; the file or command is
+ * kept left-to-right so it reads correctly inside an Arabic sentence. A tool the dictionaries do not
+ * know is shown by its own name rather than guessed at.
+ */
+export const stepLabel = (step: TimelineStep, tr: Translator): string => {
   const n = step.count ?? 1
+  const known = KNOWN_TOOLS.has(step.tool)
   if (n > 1) {
-    const verb = PLURAL_VERB[step.tool] ?? step.tool
-    return step.tool === 'list_files' ? verb : `${verb} ${n} time${n === 1 ? '' : 's'}`
+    if (step.tool === 'list_files') return tr.t('agent.timeline.step.list_files')
+    return known ? tr.tn(`agent.timeline.repeated.${step.tool}`, n) : tr.tn('agent.timeline.repeated.unknown', n, { tool: step.tool })
   }
-  switch (step.tool) {
-    case 'list_files': return 'Indexed repository'
-    case 'read_file': return `Read ${d}`
-    case 'search_files': return `Searched “${d}”`
-    case 'run_command': return `Ran ${d}`
-    case 'write_file': return `Wrote ${d}`
-    case 'apply_staged': return `Applied ${d}`
-    case 'run_preview': return 'Started preview'
-    default: return step.tool
-  }
+  return known ? tr.tf(`agent.timeline.step.${step.tool}`, { target: tr.ltr(step.detail) }) : step.tool
 }
 
 /** "0:41" while a run's start time is known, else a plain local clock time. */
@@ -66,6 +56,8 @@ export function TimelineItem({ step, startedAt = null }: { step: TimelineStep; s
   const icon: IconName = step.active ? 'dot' : step.ok ? 'check' : 'close'
   const cls = step.active ? 'running' : step.ok ? 'ok' : 'error'
   const grouped = (step.count ?? 1) > 1
+  const { t, tr, codeDir } = useTranslation()
+  const label = stepLabel(step, tr)
 
   return (
     // tool-chip (+bad) is a legacy DOM hook the UI tests count — ap-tl-item rules
@@ -73,7 +65,7 @@ export function TimelineItem({ step, startedAt = null }: { step: TimelineStep; s
     <div className={`ap-tl-item tool-chip ${step.ok ? '' : 'bad'} ${cls} ${step.active ? 'active' : ''}`}>
       <button type="button" className="ap-tl-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <span className={`ap-tl-icon ${step.active ? 'pulse' : ''}`}><Icon name={icon} size={step.active ? 9 : 12} /></span>
-        <span className="ap-tl-label" title={label(step)}>{label(step)}</span>
+        <span className="ap-tl-label" title={label}>{label}</span>
         {grouped && <span className="ap-tl-count">×{step.count}</span>}
         <span className="ap-tl-tool">
           {TOOL_ICON[step.tool] ? <Icon name={TOOL_ICON[step.tool]} size={12} /> : '•'}
@@ -83,11 +75,11 @@ export function TimelineItem({ step, startedAt = null }: { step: TimelineStep; s
       </button>
       {open && (
         <div className="ap-tl-detail">
-          <div className="ap-tl-detail-row"><span className="ap-tl-k">Tool</span><span className="ap-tl-v">{step.tool}</span></div>
-          {step.detail && <div className="ap-tl-detail-row"><span className="ap-tl-k">Target</span><span className="ap-tl-v mono">{step.detail}</span></div>}
+          <div className="ap-tl-detail-row"><span className="ap-tl-k">{t('agent.timeline.tool')}</span><span className="ap-tl-v">{step.tool}</span></div>
+          {step.detail && <div className="ap-tl-detail-row"><span className="ap-tl-k">{t('agent.timeline.target')}</span><span className="ap-tl-v mono" dir={codeDir}>{step.detail}</span></div>}
           <div className="ap-tl-detail-row">
-            <span className="ap-tl-k">Result</span>
-            <span className={`ap-tl-v ${step.ok ? 'ok' : 'error'}`}>{step.active ? 'Running…' : step.ok ? 'Succeeded' : 'Failed'}</span>
+            <span className="ap-tl-k">{t('agent.timeline.result')}</span>
+            <span className={`ap-tl-v ${step.ok ? 'ok' : 'error'}`}>{step.active ? t('agent.timeline.running') : step.ok ? t('agent.timeline.succeeded') : t('agent.timeline.failed')}</span>
           </div>
         </div>
       )}

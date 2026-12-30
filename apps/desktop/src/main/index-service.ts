@@ -1,4 +1,5 @@
 import { readFileSync, statSync } from 'node:fs'
+import { message, type Said, type SaidVar } from '../shared/say'
 import { builtinModules } from 'node:module'
 import { join } from 'node:path'
 import * as fsService from './fs-service'
@@ -276,10 +277,17 @@ export function indexSearch(root: string, query: string): { kind: 'symbol' | 'fi
 
 // ---------------------------------------------------------------- project insight (Wave 1)
 
+/** A debt line's sentence, with its language-neutral note (shared/say.ts). */
+const detail = (code: string, vars?: Record<string, SaidVar>): { detail: string; said: Said[] } => {
+  const { message: text, said } = message(code, vars)
+  return { detail: text, said }
+}
+
 export interface DebtItem {
   kind: 'oversized' | 'dead' | 'untested' | 'todo'
   path: string
   detail: string
+  said?: Said[]
 }
 
 export interface ProjectInsight {
@@ -317,17 +325,17 @@ export function projectInsight(root: string): ProjectInsight {
     for (const im of f.imports) if (!im.startsWith('.')) importCounts.set(im, (importCounts.get(im) ?? 0) + 1)
 
     // Oversized: a lot of symbols in one file (god-object smell).
-    if (f.symbols.length > 40) debt.push({ kind: 'oversized', path: f.path, detail: `${f.symbols.length} top-level definitions — consider splitting` })
+    if (f.symbols.length > 40) debt.push({ kind: 'oversized', path: f.path, ...detail('debt.oversized', { n: f.symbols.length }) })
     // Dead: a code file that exports nothing and imports nothing meaningful.
     if (f.symbols.length === 0 && f.imports.length === 0 && CODE_EXT.test(f.path))
-      debt.push({ kind: 'dead', path: f.path, detail: 'no exports and no imports — possibly unused' })
+      debt.push({ kind: 'dead', path: f.path, ...detail('debt.dead') })
   }
 
   // Untested: only claim this when we actually read the WHOLE project. On a capped index the tests
   // folder may simply be past where the walk stopped, and a confident "no tests" would be a guess.
   const indexCapped = idx.files.length >= MAX_FILES
   if (!hasTests && !indexCapped && idx.files.some((f) => CODE_EXT.test(f.path))) {
-    debt.push({ kind: 'untested', path: '(project)', detail: 'no test files found in the project' })
+    debt.push({ kind: 'untested', path: '(project)', ...detail('debt.untested') })
   }
 
   // TODO/FIXME density — scan a bounded set of indexed files.
@@ -338,7 +346,7 @@ export function projectInsight(root: string): ProjectInsight {
     try {
       const src = readFileSync(join(root, f.path), 'utf8')
       const n = (src.match(/\b(TODO|FIXME|HACK|XXX)\b/g) ?? []).length
-      if (n > 0) debt.push({ kind: 'todo', path: f.path, detail: `${n} TODO/FIXME marker${n === 1 ? '' : 's'}` })
+      if (n > 0) debt.push({ kind: 'todo', path: f.path, ...detail('debt.todo', { n }) })
     } catch {
       /* skip */
     }

@@ -4,6 +4,8 @@ import type { BlastRadius, ConfigAdvisory, StagedSecretGuard } from '../../../..
 import type { AppliedFile, DiffFile } from './types'
 import { EmptyState } from './empty-state'
 import { DiffLines } from '../DiffLines'
+import { useTranslation, type Translator } from '../../i18n'
+import { speak } from '../../../../shared/say'
 
 /** Animates a number toward `target` over `duration`ms — used to count diff stats up/down on change. */
 function useCountUp(target: number, duration = 350): number {
@@ -33,8 +35,11 @@ function useCountUp(target: number, duration = 350): number {
 function DiffStats({ added, removed }: { added: number; removed: number }): React.JSX.Element {
   const a = useCountUp(added)
   const r = useCountUp(removed)
+  /* "+3 −1" is a figure, not a sentence: inside right-to-left text the signs jump to the other side
+     of their digits ("3+ 1−") unless the pair is pinned left-to-right. Nothing is added in English. */
+  const { codeDir } = useTranslation()
   return (
-    <span className="diff-stats">
+    <span className="diff-stats" dir={codeDir}>
       <span className="add">+{a}</span> <span className="del">−{r}</span>
     </span>
   )
@@ -54,29 +59,34 @@ interface Props {
 }
 
 /** Short blast-radius chip text; the full plain-English summary lives in the title. */
-function blastText(b: BlastRadius): string {
-  if (b.isEntry) return 'entry point'
-  if (b.band === 'high') return `${b.reach} rely on it`
-  if (b.band === 'medium') return b.dependents === 1 ? '1 file depends on it' : `${b.dependents} files depend on it`
-  return 'low impact'
+export function blastText(b: BlastRadius, tr: Translator): string {
+  if (b.isEntry) return tr.t('agent.safety.entryPoint')
+  if (b.band === 'high') return tr.tf('agent.safety.relyOnIt', { n: b.reach })
+  if (b.band === 'medium') return tr.tn('agent.safety.dependents', b.dependents)
+  return tr.t('agent.safety.lowImpact')
 }
 
 /** Blast Radius chip — shared by staged and applied cards. The full explanation
  *  is duplicated onto aria-label so it reaches screen readers, not just mouse hover. */
 function BlastChip({ blast }: { blast: BlastRadius }): React.JSX.Element {
+  const { tr } = useTranslation()
+  const summary = speak(tr, blast.said, blast.summary)
   return (
-    <span className={`blast-chip blast-${blast.band}`} title={blast.summary} aria-label={blast.summary}>
-      {blastText(blast)}
+    <span className={`blast-chip blast-${blast.band}`} title={summary} aria-label={summary}>
+      {blastText(blast, tr)}
     </span>
   )
 }
 
 /** Wiring/Config chip — only on well-known plumbing files, never ordinary code. */
 function WiringChip({ advisory }: { advisory: ConfigAdvisory }): React.JSX.Element | null {
+  const { tr } = useTranslation()
   if (!advisory.sensitive) return null
+  const label = speak(tr, advisory.saidLabel, advisory.label)
+  const why = speak(tr, advisory.saidWhy, advisory.why)
   return (
-    <span className="wiring-chip" title={advisory.why} aria-label={`${advisory.label} — ${advisory.why}`}>
-      <Icon name="settings" size={11} /> {advisory.label}
+    <span className="wiring-chip" title={why} aria-label={`${label} — ${why}`}>
+      <Icon name="settings" size={11} /> {label}
     </span>
   )
 }
@@ -90,9 +100,10 @@ function WiringChip({ advisory }: { advisory: ConfigAdvisory }): React.JSX.Eleme
  */
 export function DiffPreview({ files, applied, blast, config, secrets, onApply, onReject }: Props): React.JSX.Element {
   const [openId, setOpenId] = useState<string | null>(null)
+  const { t, tf, tr, codeDir } = useTranslation()
 
   if (files.length === 0 && applied.length === 0) {
-    return <EmptyState icon="pencil" text="No changes yet — diffs will appear here once the agent edits files." />
+    return <EmptyState icon="pencil" text={t('agent.diff.empty')} />
   }
 
   return (
@@ -100,13 +111,13 @@ export function DiffPreview({ files, applied, blast, config, secrets, onApply, o
       {files.length > 0 && (
         <div className="staged">
           <div className="staged-head">
-            Proposed changes ({files.length})
+            {tf('agent.diff.proposed', { n: files.length })}
             <span className="spacer" />
             <button type="button" className="btn btn-sm" onClick={() => onApply('all')}>
-              Apply all
+              {t('agent.diff.applyAll')}
             </button>
             <button type="button" className="btn btn-sm" onClick={() => onReject('all')}>
-              Reject all
+              {t('agent.diff.rejectAll')}
             </button>
           </div>
           {files.map((f) => {
@@ -123,27 +134,29 @@ export function DiffPreview({ files, applied, blast, config, secrets, onApply, o
                   aria-expanded={open}
                 >
                   <span className="diff-caret"><Icon name={open ? 'chevron-down' : 'chevron-right'} size={11} /></span>
-                  <span className="diff-file" title={f.path}>{f.path}</span>
+                  <span className="diff-file" title={f.path} dir={codeDir}>{f.path}</span>
                   <span className={`conf-meter ${f.confidenceClass}`}>
                     {f.confidence}% <span className="conf-basis">{f.confidenceBasis}</span>
                   </span>
-                  {f.blind && <span className="blindedit-chip"><Icon name="alert" size={10} /> didn't read first</span>}
+                  {f.blind && <span className="blindedit-chip"><Icon name="alert" size={10} /> {t('agent.safety.blind')}</span>}
                   {b && <BlastChip blast={b} />}
                   {cfg && <WiringChip advisory={cfg} />}
                   {secret && (
-                    <span className="secret-chip" title={secret.message} aria-label={`possible secret — held for review — ${secret.message}`}>
-                      <Icon name="lock" size={10} /> possible secret — held for review
+                    <span className="secret-chip" title={speak(tr, secret.said, secret.message)} aria-label={tf('agent.safety.secretAria', { message: speak(tr, secret.said, secret.message) })}>
+                      <Icon name="lock" size={10} /> {t('agent.safety.secret')}
                     </span>
                   )}
                   <DiffStats added={f.added} removed={f.removed} />
                 </button>
-                {open && <DiffLines lines={f.diff} />}
+                {/* Code is always left-to-right. On the Arabic screen it gets its own left-to-right box; in
+                    English nothing is wrapped, so the page is exactly as it was. */}
+                {open && (codeDir ? <div dir={codeDir}><DiffLines lines={f.diff} /></div> : <DiffLines lines={f.diff} />)}
                 <div className="diff-actions">
                   <button type="button" className="btn btn-sm" onClick={() => onApply([f.id])}>
-                    Apply
+                    {t('agent.diff.apply')}
                   </button>
                   <button type="button" className="btn btn-sm" onClick={() => onReject([f.id])}>
-                    Reject
+                    {t('agent.diff.reject')}
                   </button>
                 </div>
               </div>
@@ -154,22 +167,22 @@ export function DiffPreview({ files, applied, blast, config, secrets, onApply, o
 
       {applied.length > 0 && (
         <div className="staged applied">
-          <div className="staged-head">Recently applied ({applied.length})</div>
+          <div className="staged-head">{tf('agent.diff.recentlyApplied', { n: applied.length })}</div>
           {applied.map((a) => {
             const b = blast[a.path]
             const cfg = config[a.path]
             return (
               <div className="diff-card applied-card" key={a.key}>
                 <div className="diff-title">
-                  <span className="diff-file" title={a.path}>{a.path}</span>
+                  <span className="diff-file" title={a.path} dir={codeDir}>{a.path}</span>
                   {a.verify === 'verified' ? (
-                    <span className="conf-meter conf-high"><Icon name="check" size={11} /> {a.confidence}% verified</span>
+                    <span className="conf-meter conf-high"><Icon name="check" size={11} /> {tf('agent.diff.verified', { n: a.confidence })}</span>
                   ) : a.verify === 'failed' ? (
-                    <span className="conf-meter conf-low">{a.confidence}% check failed</span>
+                    <span className="conf-meter conf-low">{tf('agent.diff.checkFailed', { n: a.confidence })}</span>
                   ) : (
-                    <span className="conf-meter conf-mid">{a.confidence}% unchecked</span>
+                    <span className="conf-meter conf-mid">{tf('agent.diff.unchecked', { n: a.confidence })}</span>
                   )}
-                  {a.blind && <span className="blindedit-chip"><Icon name="alert" size={10} /> didn't read first</span>}
+                  {a.blind && <span className="blindedit-chip"><Icon name="alert" size={10} /> {t('agent.safety.blind')}</span>}
                   {b && <BlastChip blast={b} />}
                   {cfg && <WiringChip advisory={cfg} />}
                   <DiffStats added={a.added} removed={a.removed} />

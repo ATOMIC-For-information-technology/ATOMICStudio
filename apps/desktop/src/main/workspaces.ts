@@ -6,8 +6,9 @@ import { audit } from './audit'
 import { applyEnterprisePolicy } from './policy'
 import { getApiKey, setApiKey } from './keyvault'
 import * as remote from './remote'
-import { sshRun, rq } from './remote'
+import { sshRun, rq, fail, refuse } from './remote'
 import * as agent from './agent'
+import type { Said } from '../shared/say'
 import type {
   RemoteConfig,
   RemotePolicy,
@@ -134,19 +135,19 @@ export async function wsCreateCompany(req: WsProvisionRequest): Promise<WsResult
   // Probe: reachability + toolchain in one round-trip.
   const probe = await sshRun(cfg, `sh -c 'uname -s; command -v git >/dev/null && echo GIT_OK; command -v node >/dev/null && echo NODE_OK; command -v npm >/dev/null && echo NPM_OK'`)
   if (probe.code !== 0) {
-    return { ok: false, error: `Could not reach ${cfg.user}@${cfg.host} — check the address, user, and SSH key. (${probe.output.trim().split('\n').pop() ?? ''})` }
+    return fail('checkServer', { who: `${cfg.user}@${cfg.host}`, detail: probe.output.trim().split('\n').pop() ?? '' })
   }
   const hasGit = probe.output.includes('GIT_OK')
 
   // Create the workspace folder; refuse a non-empty one unless explicitly allowed.
   const mk = await sshRun(cfg, `sh -c 'mkdir -p ${rq(cfg.root)} && ls -A ${rq(cfg.root)} | head -1'`)
-  if (mk.code !== 0) return { ok: false, error: `Could not create ${cfg.root} on the server.` }
+  if (mk.code !== 0) return fail('noCreate', { path: cfg.root })
   if (mk.output.trim() && !req.allowNonEmpty) {
-    return { ok: false, error: `${cfg.root} is not empty. Pick an empty folder, or enable "use non-empty folder" if you are sure.` }
+    return fail('notEmpty', { path: cfg.root })
   }
 
   if (req.repo) {
-    if (!hasGit) return { ok: false, error: 'The server has no git installed — ask your admin to run: apt install git' }
+    if (!hasGit) return fail('noGit', { command: 'apt install git' })
     const token = getApiKey('github')
     const auth = token ? `GIT_ASKPASS=/bin/false ` : '' // never prompt on the remote
     const url = token ? req.repo.replace('https://', `https://x-access-token:${token}@`) : req.repo
@@ -154,12 +155,16 @@ export async function wsCreateCompany(req: WsProvisionRequest): Promise<WsResult
     // never persisted remotely (git strips credentials from origin on clone? it
     // does NOT — so reset the remote URL to the clean one right after).
     const clone = await sshRun(cfg, `sh -c 'cd ${rq(cfg.root)} && ${auth}git clone --depth 1 ${rq(url)} . && git remote set-url origin ${rq(req.repo)}'`, undefined, 180_000)
-    if (clone.code !== 0) return { ok: false, error: `Clone failed: ${clone.output.trim().split('\n').pop() ?? 'unknown error'}` }
+    if (clone.code !== 0) {
+      // git can quote the address it was given, token included: never let that reach a screen.
+      const last = clone.output.trim().split('\n').pop() ?? 'unknown error'
+      return fail('clone', { detail: token ? last.split(token).join('***') : last })
+    }
     audit('ws-provision', `cloned ${req.repo}`)
   } else if (req.template && TEMPLATES[req.template]) {
     for (const [file, content] of Object.entries(TEMPLATES[req.template].files)) {
       const w = await sshRun(cfg, `sh -c 'cat > ${rq(`${cfg.root}/${file}`)}'`, content)
-      if (w.code !== 0) return { ok: false, error: `Could not write the ${req.template} starter files.` }
+      if (w.code !== 0) return fail('starter', { template: req.template })
     }
     audit('ws-provision', `template ${req.template}`)
   }
@@ -192,22 +197,31 @@ interface CloudWs {
 
 async function cloudFetch(baseUrl: string, path: string, init?: RequestInit): Promise<Response> {
   const key = getApiKey('atomic-cloud')
-  if (!key) throw new Error('No ATOMIC Cloud access key set.')
+  if (!key) {
+    const { error, said } = fail('noCloudKey')
+    throw Object.assign(new Error(error), { said })
+  }
   return fetch(`${baseUrl}${path}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, ...(init?.headers ?? {}) }
   })
 }
 
+/** What went wrong with a cloud request: the thrown reason (with its note, when it is one of ours), else `code`. */
+function cloudFailure(e: unknown, code: string): { ok: false; error: string; said?: Said[] } {
+  if (!(e instanceof Error)) return fail(code)
+  return { ok: false, error: e.message, said: (e as Error & { said?: Said[] }).said }
+}
+
 export async function wsCreateCloud(req: WsCloudCreateRequest): Promise<WsResult> {
   const { baseUrl } = wsCloudConfig()
-  if (!baseUrl) return { ok: false, error: 'Set your ATOMIC Cloud server address first.' }
+  if (!baseUrl) return fail('cloudAddress')
   try {
     const res = await cloudFetch(baseUrl, '/v1/workspaces', {
       method: 'POST',
       body: JSON.stringify({ name: req.name, template: req.template })
     })
-    if (!res.ok) return { ok: false, error: `Cloud error ${res.status}: ${(await res.text()).slice(0, 200)}` }
+    if (!res.ok) return fail('cloud', { status: res.status, detail: (await res.text()).slice(0, 200) })
     const cw = (await res.json()) as CloudWs
     const ws: Workspace = {
       id: cw.id,
@@ -225,7 +239,7 @@ export async function wsCreateCloud(req: WsCloudCreateRequest): Promise<WsResult
     audit('ws-cloud', `created ${req.name} (${cw.id}) on ${baseUrl}`)
     return { ok: true, workspace: ws }
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'Cloud request failed.' }
+    return cloudFailure(e, 'cloudFailed')
   }
 }
 
@@ -247,12 +261,12 @@ async function cloudAction(ws: Workspace, action: 'start' | 'stop' | 'keepalive'
 /** One-round-trip pre-open health probe. Tolerant parser — servers vary. */
 export async function wsHealth(id: string): Promise<WsHealth> {
   const ws = wsGet(id)
-  if (!ws) return { ok: false, ssh: false, error: 'Unknown workspace.' }
+  if (!ws) return { ...fail('unknown'), ssh: false }
   const probe = await sshRun(
     ws.cfg,
     `sh -c 'uname -s; (nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 0); df -k ${rq(ws.cfg.root)} 2>/dev/null | tail -1; command -v git >/dev/null && echo GIT_OK; command -v node >/dev/null && echo NODE_OK; command -v npm >/dev/null && echo NPM_OK'`
   )
-  if (probe.code !== 0) return { ok: false, ssh: false, error: 'Server unreachable over SSH.' }
+  if (probe.code !== 0) return { ...fail('ssh'), ssh: false }
   const lines = probe.output.split('\n').map((l) => l.trim())
   const dfLine = lines.find((l) => /\s\d+%?\s/.test(l) && l.includes('/'))
   const dfParts = dfLine?.split(/\s+/) ?? []
@@ -298,7 +312,7 @@ export function stopKeepalive(): void {
  */
 export async function wsOpen(id: string): Promise<WsOpenResult> {
   const ws = wsGet(id)
-  if (!ws) return { ok: false, error: 'Unknown workspace.' }
+  if (!ws) return fail('unknown')
 
   let woke = false
   if (ws.kind === 'cloud' && ws.cloudUrl) {
@@ -318,7 +332,7 @@ export async function wsOpen(id: string): Promise<WsOpenResult> {
   const health = await wsHealth(id)
   if (!health.ssh) {
     wsPatch(id, { state: 'error', lastError: health.error })
-    return { ok: false, error: health.error ?? 'Workspace unreachable.', health }
+    return health.error ? { ok: false, error: health.error, said: health.said, health } : { ...fail('unreachableWs'), health }
   }
 
   // Viewer teammates browse but never write; owner/editor keep the stored policy.
@@ -330,7 +344,7 @@ export async function wsOpen(id: string): Promise<WsOpenResult> {
   const conn = await remote.remoteConnect(ws.cfg, effectivePolicy)
   if (!conn.ok) {
     wsPatch(id, { state: 'error', lastError: conn.error })
-    return { ok: false, error: conn.error, health }
+    return { ok: false, error: conn.error, said: conn.said, health }
   }
 
   // Manifest: workspace.json at the root tells Studio how to run the project.
@@ -355,7 +369,7 @@ export async function wsOpen(id: string): Promise<WsOpenResult> {
 
 export async function wsDelete(id: string, alsoRemote: boolean): Promise<WsResult> {
   const ws = wsGet(id)
-  if (!ws) return { ok: false, error: 'Unknown workspace.' }
+  if (!ws) return fail('unknown')
   if (alsoRemote && ws.kind === 'cloud' && ws.cloudUrl) {
     try {
       await cloudFetch(ws.cloudUrl, `/v1/workspaces/${ws.id}`, { method: 'DELETE' })
@@ -406,11 +420,11 @@ export function wsSecretNames(id: string): string[] {
  * inside the locally double-quoted ssh argument would be expanded by the LOCAL
  * shell before it ever reaches the server (a real, test-caught footgun).
  */
-export async function wsExec(id: string, command: string): Promise<{ ok: boolean; output: string }> {
+export async function wsExec(id: string, command: string): Promise<{ ok: boolean; output: string; said?: Said[] }> {
   const ws = wsGet(id)
-  if (!ws) return { ok: false, output: 'Unknown workspace.' }
+  if (!ws) return refuse('unknown')
   const active = remote.activeRemote()
-  if (!active || active.cfg.root !== ws.cfg.root) return { ok: false, output: 'Workspace is not open.' }
+  if (!active || active.cfg.root !== ws.cfg.root) return refuse('notOpen')
   const exportsScript = Object.entries(secretsOf(id))
     .filter(([k]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k))
     .map(([k, v]) => `export ${k}=${rq(v)}`)
@@ -429,7 +443,7 @@ export async function wsExec(id: string, command: string): Promise<{ ok: boolean
  */
 export async function wsSnapshot(id: string, name: string, description?: string): Promise<WsResult> {
   const ws = wsGet(id)
-  if (!ws) return { ok: false, error: 'Unknown workspace.' }
+  if (!ws) return fail('unknown')
 
   if (ws.kind === 'cloud' && ws.cloudUrl) {
     try {
@@ -437,11 +451,11 @@ export async function wsSnapshot(id: string, name: string, description?: string)
         method: 'POST',
         body: JSON.stringify({ name, description })
       })
-      if (!res.ok) return { ok: false, error: `Snapshot failed (${res.status}).` }
+      if (!res.ok) return fail('snapStatus', { status: res.status })
       audit('ws-snapshot', `${ws.name}: ${name}`)
       return { ok: true }
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : 'Snapshot failed.' }
+      return cloudFailure(e, 'snapFailed')
     }
   }
 
@@ -455,7 +469,7 @@ export async function wsSnapshot(id: string, name: string, description?: string)
     JSON.stringify({ id: snapId, name, description, ts: Date.now() }),
     120_000
   )
-  if (res.code !== 0) return { ok: false, error: 'Snapshot failed on the server.' }
+  if (res.code !== 0) return fail('snapServer')
   audit('ws-snapshot', `${ws.name}: ${name}`)
   return { ok: true }
 }
@@ -488,17 +502,17 @@ export async function wsSnapshots(id: string): Promise<WsSnapshotInfo[]> {
 
 export async function wsRestore(id: string, snapshotId: string): Promise<WsResult> {
   const ws = wsGet(id)
-  if (!ws) return { ok: false, error: 'Unknown workspace.' }
-  if (!/^[\w-]+$/.test(snapshotId)) return { ok: false, error: 'Invalid snapshot id.' }
+  if (!ws) return fail('unknown')
+  if (!/^[\w-]+$/.test(snapshotId)) return fail('snapId')
 
   if (ws.kind === 'cloud' && ws.cloudUrl) {
     try {
       const res = await cloudFetch(ws.cloudUrl, `/v1/workspaces/${ws.id}/snapshots/${snapshotId}/restore`, { method: 'POST' })
-      if (!res.ok) return { ok: false, error: `Restore failed (${res.status}).` }
+      if (!res.ok) return fail('restoreStatus', { status: res.status })
       audit('ws-restore', `${ws.name}: ${snapshotId}`)
       return { ok: true }
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : 'Restore failed.' }
+      return cloudFailure(e, 'restoreFailed')
     }
   }
 
@@ -509,7 +523,7 @@ export async function wsRestore(id: string, snapshotId: string): Promise<WsResul
     undefined,
     120_000
   )
-  if (res.code !== 0) return { ok: false, error: 'Restore failed on the server.' }
+  if (res.code !== 0) return fail('restoreServer')
   audit('ws-restore', `${ws.name}: ${snapshotId}`)
   return { ok: true }
 }
@@ -540,29 +554,29 @@ export async function wsTeamList(): Promise<{ name: string; role: string; create
 }
 
 /** Owner invites a teammate; the one-time token is shown ONCE to hand over. */
-export async function wsTeamInvite(name: string, role: 'editor' | 'viewer'): Promise<{ ok: boolean; token?: string; error?: string }> {
+export async function wsTeamInvite(name: string, role: 'editor' | 'viewer'): Promise<{ ok: boolean; token?: string; error?: string; said?: Said[] }> {
   const { baseUrl } = wsCloudConfig()
-  if (!baseUrl) return { ok: false, error: 'Set your ATOMIC Cloud server first.' }
+  if (!baseUrl) return fail('cloudFirst')
   try {
     const res = await cloudFetch(baseUrl, '/v1/team', { method: 'POST', body: JSON.stringify({ name, role }) })
-    if (!res.ok) return { ok: false, error: `Invite failed (${res.status}).` }
+    if (!res.ok) return fail('inviteStatus', { status: res.status })
     const data = (await res.json()) as { token: string }
     audit('ws-team', `invited ${name} as ${role}`)
     return { ok: true, token: data.token }
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'Invite failed.' }
+    return cloudFailure(e, 'inviteFailed')
   }
 }
 
-export async function wsTeamRevoke(name: string): Promise<{ ok: boolean; error?: string }> {
+export async function wsTeamRevoke(name: string): Promise<{ ok: boolean; error?: string; said?: Said[] }> {
   const { baseUrl } = wsCloudConfig()
-  if (!baseUrl) return { ok: false, error: 'Set your ATOMIC Cloud server first.' }
+  if (!baseUrl) return fail('cloudFirst')
   try {
     const res = await cloudFetch(baseUrl, `/v1/team/${encodeURIComponent(name)}`, { method: 'DELETE' })
     audit('ws-team', `revoked ${name}`)
-    return res.ok ? { ok: true } : { ok: false, error: `Revoke failed (${res.status}).` }
+    return res.ok ? { ok: true } : fail('revokeStatus', { status: res.status })
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'Revoke failed.' }
+    return cloudFailure(e, 'revoke')
   }
 }
 

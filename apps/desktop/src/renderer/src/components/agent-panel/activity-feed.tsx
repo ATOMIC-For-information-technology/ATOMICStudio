@@ -2,6 +2,7 @@ import React from 'react'
 import { Icon } from '../Icon'
 import type { ActivityItem } from './types'
 import { EmptyState } from './empty-state'
+import { useTranslation } from '../../i18n'
 
 /**
  * Section 3a — Activity Feed. The "what has it achieved" lens: applied edits
@@ -10,8 +11,9 @@ import { EmptyState } from './empty-state'
  * "what is now true" — same underlying facts, a different, calmer read.
  */
 export function ActivityFeed({ items }: { items: ActivityItem[] }): React.JSX.Element {
+  const { t } = useTranslation()
   if (items.length === 0) {
-    return <EmptyState icon="chart" text="Achievements will appear here as changes land." />
+    return <EmptyState icon="chart" text={t('agent.activity.empty')} />
   }
   return (
     <div className="ap-activity">

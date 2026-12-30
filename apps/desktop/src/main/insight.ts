@@ -1,3 +1,4 @@
+import type { Said } from '../shared/say'
 import { apiKeyFor, complete, getProvider } from './providers'
 import { insightSummary, projectInsight } from './index-service'
 import { audit } from './audit'
@@ -35,7 +36,7 @@ export async function explainProject(root: string, providerId: string, model?: s
 
 export type GitDraftKind = 'commit' | 'pr' | 'release'
 
-export async function draftGitText(kind: GitDraftKind, diff: string, providerId: string, model?: string): Promise<{ ok: boolean; text?: string; error?: string }> {
+export async function draftGitText(kind: GitDraftKind, diff: string, providerId: string, model?: string): Promise<{ ok: boolean; text?: string; error?: string; said?: Said[] }> {
   const clipped = diff.length > 12_000 ? diff.slice(0, 12_000) + '\n… (diff truncated)' : diff
   const system =
     kind === 'commit'
@@ -43,7 +44,7 @@ export async function draftGitText(kind: GitDraftKind, diff: string, providerId:
       : kind === 'pr'
         ? 'Write a pull-request description: a one-line summary, a short "What changed" bullet list, and a "Why" line. Plain English. Return only the description.'
         : 'Write friendly release notes for this change: a title and a short bullet list a non-technical user would understand. Return only the notes.'
-  if (!clipped.trim()) return { ok: false, error: 'No staged/working changes to describe.' }
+  if (!clipped.trim()) return { ok: false, error: 'No staged/working changes to describe.', said: [{ code: '@scm.err.nothingToDescribe' }] }
   const res = await ask(providerId, model, system, `CHANGES (git diff):\n${clipped}`)
   audit('git-draft', kind)
   return res

@@ -3,6 +3,7 @@ import Editor from '@monaco-editor/react'
 import { languageForPath } from '../monaco-setup'
 import { setActiveEditor, clearActiveEditor } from '../editor-bridge'
 import { monacoThemeName } from '../theme'
+import { useTranslation } from '../i18n'
 import type { EditorPrefs } from './SettingsPanel'
 
 export interface EditorSelection {
@@ -36,6 +37,17 @@ export function CodeEditor({ path, value, onChange, onSave, onInlineEdit, prefs 
     onInlineEditRef.current = onInlineEdit
   }, [onSave, onInlineEdit])
 
+  // The right-click entry's name is fixed when it is registered, so a language change registers it again.
+  const { t } = useTranslation()
+  const editLabel = t('settings.editor.editWithAi')
+  const editLabelRef = useRef(editLabel)
+  const registerEditRef = useRef<((label: string) => void) | null>(null)
+  useEffect(() => {
+    if (editLabelRef.current === editLabel) return
+    editLabelRef.current = editLabel
+    registerEditRef.current?.(editLabel)
+  }, [editLabel])
+
   return (
     <Editor
       className="code-editor"
@@ -50,34 +62,41 @@ export function CodeEditor({ path, value, onChange, onSave, onInlineEdit, prefs 
         })
         editor.onDidDispose(() => {
           clearActiveEditor(editor)
+          registerEditRef.current = null
         })
         editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => onSaveRef.current())
         // ⌘K — AI edit of the current selection (or the caret's line). Registered as a real Monaco
         // ACTION, not just a keybinding, so the menu bar can trigger the identical code path
         // instead of a second implementation that could drift from it.
-        editor.addAction({
-          id: 'atomic.inlineEdit',
-          label: 'Edit with AI…',
-          keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK],
-          contextMenuGroupId: 'modification',
-          run: () => {
-          const model = editor.getModel()
-          const sel = editor.getSelection()
-          if (!model || !sel) return
-          const empty = sel.isEmpty()
-          const startLine = empty ? sel.startLineNumber : sel.startLineNumber
-          const endLine = empty ? sel.startLineNumber : sel.endLineNumber
-          const text = empty
-            ? model.getLineContent(startLine)
-            : model.getValueInRange({
-                startLineNumber: startLine,
-                startColumn: 1,
-                endLineNumber: endLine,
-                endColumn: model.getLineMaxColumn(endLine)
-              })
-          onInlineEditRef.current({ startLine, endLine, text })
-          }
-        })
+        let editAction: { dispose(): void } | undefined
+        const registerEdit = (label: string): void => {
+          editAction?.dispose()
+          editAction = editor.addAction({
+            id: 'atomic.inlineEdit',
+            label,
+            keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK],
+            contextMenuGroupId: 'modification',
+            run: () => {
+            const model = editor.getModel()
+            const sel = editor.getSelection()
+            if (!model || !sel) return
+            const empty = sel.isEmpty()
+            const startLine = empty ? sel.startLineNumber : sel.startLineNumber
+            const endLine = empty ? sel.startLineNumber : sel.endLineNumber
+            const text = empty
+              ? model.getLineContent(startLine)
+              : model.getValueInRange({
+                  startLineNumber: startLine,
+                  startColumn: 1,
+                  endLineNumber: endLine,
+                  endColumn: model.getLineMaxColumn(endLine)
+                })
+            onInlineEditRef.current({ startLine, endLine, text })
+            }
+          })
+        }
+        registerEditRef.current = registerEdit
+        registerEdit(editLabelRef.current)
         // Test hooks: let the automated GUI pass drive the editor like a user would.
         ;(window as unknown as Record<string, unknown>).__studioEditor = editor
         ;(window as unknown as Record<string, unknown>).__studioMonaco = monaco

@@ -1,5 +1,6 @@
 import React from 'react'
 import { Icon } from './Icon'
+import { useTranslation } from '../i18n'
 
 export type ReadinessStepState = 'checking' | 'installing' | 'ready' | 'failed'
 
@@ -27,6 +28,7 @@ interface Props {
  * because there is nothing to install.
  */
 export function ReadinessWizard({ steps, onRetry }: Props): React.JSX.Element {
+  const { t, codeDir } = useTranslation()
   const failed = steps.find((s) => s.state === 'failed')
   return (
     <div className="readiness-wizard">
@@ -43,10 +45,10 @@ export function ReadinessWizard({ steps, onRetry }: Props): React.JSX.Element {
       ))}
       {failed && (
         <div className="readiness-error">
-          <span className="muted small">{failed.error ?? 'Not ready.'}</span>
+          <span className="muted small" dir={codeDir ? 'auto' : undefined}>{failed.error ?? t('review.ready.notReady')}</span>
           {onRetry && (
             <button type="button" className="btn btn-sm" onClick={onRetry}>
-              Retry
+              {t('review.ready.retry')}
             </button>
           )}
         </div>

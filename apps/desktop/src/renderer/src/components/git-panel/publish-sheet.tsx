@@ -1,6 +1,8 @@
 import React from 'react'
 import { Icon } from '../Icon'
 import { repoNameError } from '../../../../shared/gitnames'
+import { speak, type Said } from '../../../../shared/say'
+import { useTranslation } from '../../i18n'
 import type { PublishPlan, PublishResult } from '../../../../shared/types'
 
 interface Props {
@@ -17,7 +19,7 @@ interface Props {
   planning: boolean
   /** Set when the CURRENT name's re-plan came back with an error — shown instead of the generic
    *  "enter a name" hint, since a name was in fact entered. */
-  planError: string | null
+  planError: { error: string; said?: Said[] } | null
   /** True while `gitPublishRun` is in flight — the only call in this file with side effects. */
   busy: boolean
   result: PublishResult | null
@@ -44,7 +46,8 @@ interface Props {
  * most people will see, and rewording it into something vaguer would undo the whole point of it.
  */
 export function PublishSheet({ name, onNameChange, plan, planning, planError, busy, result, onConfirm, onClose }: Props): React.JSX.Element {
-  const nameError = repoNameError(name)
+  const { t, tf, tr, codeDir } = useTranslation()
+  const nameError = repoNameError(name, tr)
   const succeeded = result?.ok === true
   // `!planning` matters as much as the others: without it, Create stays clickable for the ~400ms
   // a re-plan is in flight, and `gitPublishRun` could fire for a name whose `<pre>` still shows
@@ -52,11 +55,11 @@ export function PublishSheet({ name, onNameChange, plan, planning, planError, bu
   const canConfirm = !nameError && !!plan && plan.preflight.ok && !busy && !planning && !succeeded
 
   return (
-    <div className="scm-clone ps-sheet" role="group" aria-label="Publish this folder">
+    <div className="scm-clone ps-sheet" role="group" aria-label={t('scm.publish.title')}>
       <div className="scm-clone-head">
-        <span className="scm-kicker">Publish this folder</span>
+        <span className="scm-kicker">{t('scm.publish.title')}</span>
         <span className="spacer" />
-        <button type="button" className="scm-icon-btn" onClick={onClose} aria-label="Close publish" title="Close">
+        <button type="button" className="scm-icon-btn" onClick={onClose} aria-label={t('scm.publish.close')} title={t('scm.close')}>
           <Icon name="close" size={12} />
         </button>
       </div>
@@ -64,8 +67,9 @@ export function PublishSheet({ name, onNameChange, plan, planning, planError, bu
       <label className="scm-clone-row">
         <input
           className="text-input"
+          dir={codeDir}
           placeholder="repository-name"
-          aria-label="Repository name"
+          aria-label={t('scm.publish.name')}
           autoFocus
           disabled={busy || succeeded}
           value={name}
@@ -79,13 +83,13 @@ export function PublishSheet({ name, onNameChange, plan, planning, planError, bu
           {plan.preflight.steps.map((s) => (
             <li key={s.id} className={`gs-step ${s.ok ? 'ok' : 'bad'}`} data-ok={String(s.ok)}>
               <Icon name={s.ok ? 'check' : 'close'} size={13} />
-              <span>{s.detail}</span>
+              <span>{speak(tr, s.said, s.detail)}</span>
             </li>
           ))}
         </ul>
       )}
       {plan && !plan.preflight.ok && !result && (
-        <p className="ps-hint muted small">Fix this in Settings → Git server, then reopen this sheet.</p>
+        <p className="ps-hint muted small">{t('scm.publish.fixFirst')}</p>
       )}
 
       {/* The command, verbatim from the main process — never reconstructed here, and never
@@ -93,16 +97,16 @@ export function PublishSheet({ name, onNameChange, plan, planning, planError, bu
           name would be worse than none). */}
       {plan && !nameError ? (
         <>
-          <pre className="ps-command">{plan.command}</pre>
+          <pre className="ps-command" dir={codeDir}>{plan.command}</pre>
           {plan.managed && (
             <p className="ps-hint muted small">
-              Your organisation&rsquo;s server creates this for you — Studio never runs commands on it.
+              {t('scm.publish.managed')}
             </p>
           )}
         </>
       ) : (
         <p className="ps-hint muted small">
-          {planning ? 'Checking the server…' : planError ? planError : 'Enter a name to see the exact command.'}
+          {planning ? t('scm.publish.checking') : planError ? speak(tr, planError.said, planError.error) : t('scm.publish.enterName')}
         </p>
       )}
 
@@ -110,19 +114,19 @@ export function PublishSheet({ name, onNameChange, plan, planning, planError, bu
         <div className={`scm-strip ${result.ok ? 'ps-strip-ok' : 'scm-strip-warn'}`} role="status">
           {result.ok
             ? result.pushed
-              ? `Published — origin is ${result.url}.`
-              : `origin is set — nothing to push yet. (${result.url})`
-            : result.error}
+              ? tf('scm.publish.done', { url: tr.ltr(String(result.url)) })
+              : tf('scm.publish.doneEmpty', { url: tr.ltr(String(result.url)) })
+            : result.error === undefined ? null : speak(tr, result.said, result.error)}
         </div>
       )}
 
       <div className="gs-actions">
         <button type="button" className="btn btn-sm" onClick={onClose}>
-          {succeeded ? 'Close' : 'Cancel'}
+          {succeeded ? t('scm.close') : t('scm.publish.cancel')}
         </button>
         {!succeeded && (
           <button type="button" className="btn btn-sm btn-primary" disabled={!canConfirm} onClick={onConfirm}>
-            {busy ? 'Creating…' : 'Create repository'}
+            {busy ? t('scm.publish.creating') : t('scm.publish.create')}
           </button>
         )}
       </div>

@@ -75,7 +75,8 @@ function StartCard({
       <Icon name={icon} size={20} className="welcome-card-icon" />
       <span className="welcome-card-title">{title}</span>
       <span className="welcome-card-desc">{desc}</span>
-      {hint && <span className="welcome-card-hint">{hint}</span>}
+      {/* A key cap always reads left-to-right, even on the Arabic screen: "⌘O", never "O⌘". */}
+      {hint && <span className="welcome-card-hint" dir="ltr">{hint}</span>}
     </button>
   )
 }
@@ -213,7 +214,7 @@ export function WelcomeScreen({
       </div>
 
       <p className="welcome-foot">
-        <kbd className="welcome-kbd">{key('P', { shift: true })}</kbd>
+        <kbd className="welcome-kbd" dir="ltr">{key('P', { shift: true })}</kbd>
         {t('welcome.footer.commandPalette')}
       </p>
     </div>

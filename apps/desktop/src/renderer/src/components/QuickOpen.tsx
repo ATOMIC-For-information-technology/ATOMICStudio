@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { useTranslation } from '../i18n'
 import { FileIcon } from './FileIcon'
 import { Icon, type IconName } from './Icon'
 import type { IndexHit } from '../../../shared/types'
@@ -14,6 +15,7 @@ interface Props {
  * served from the background AI project index (instant, no disk scan).
  */
 export function QuickOpen({ projectPath, onOpen, onClose }: Props): React.JSX.Element {
+  const { t, codeDir } = useTranslation()
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<IndexHit[]>([])
   const [index, setIndex] = useState(0)
@@ -61,9 +63,10 @@ export function QuickOpen({ projectPath, onOpen, onClose }: Props): React.JSX.El
     <div className="modal-backdrop palette-backdrop" onClick={onClose}>
       <div
         className="palette quickopen"
+        dir={codeDir ? 'rtl' : undefined}
         role="dialog"
         aria-modal="true"
-        aria-label="Search everywhere"
+        aria-label={t('menu.search.name')}
         onClick={(e) => e.stopPropagation()}
         /* Same as the command palette: one focusable field, so Tab stays inside it. */
         onKeyDown={(e) => {
@@ -73,14 +76,14 @@ export function QuickOpen({ projectPath, onOpen, onClose }: Props): React.JSX.El
         <input
           ref={inputRef}
           className="text-input palette-input"
-          placeholder="Search files, functions, imports…  (Esc to close)"
+          placeholder={t('menu.search.placeholder')}
           value={query}
           role="combobox"
           aria-expanded={hits.length > 0}
           aria-controls="quickopen-list"
           aria-activedescendant={hits[index] ? `quickopen-item-${index}` : undefined}
           aria-autocomplete="list"
-          aria-label="Search files, functions and imports"
+          aria-label={t('menu.search.field')}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') onClose()
@@ -89,9 +92,9 @@ export function QuickOpen({ projectPath, onOpen, onClose }: Props): React.JSX.El
             else if (e.key === 'Enter') openAt(index)
           }}
         />
-        <div className="palette-list" id="quickopen-list" role="listbox" aria-label="Search results" ref={listRef}>
-          {query.trim() && hits.length === 0 && <div className="muted small palette-empty">Nothing matched.</div>}
-          {!query.trim() && <div className="muted small palette-empty">Everything in your project is indexed — start typing.</div>}
+        <div className="palette-list" id="quickopen-list" role="listbox" aria-label={t('menu.search.list')} ref={listRef}>
+          {query.trim() && hits.length === 0 && <div className="muted small palette-empty">{t('menu.search.none')}</div>}
+          {!query.trim() && <div className="muted small palette-empty">{t('menu.search.start')}</div>}
           {hits.map((h, i) => (
             <div
               key={`${h.kind}:${h.path}:${h.detail}`}
@@ -110,8 +113,8 @@ export function QuickOpen({ projectPath, onOpen, onClose }: Props): React.JSX.El
               ) : (
                 <span className="qo-icon" aria-hidden="true"><Icon name={icon(h.kind)} size={13} /></span>
               )}
-              <span className="palette-label">{h.detail}</span>
-              <span className="palette-hint">{h.path}</span>
+              <span className="palette-label" dir={codeDir}>{h.detail}</span>
+              <span className="palette-hint" dir={codeDir}>{h.path}</span>
             </div>
           ))}
         </div>

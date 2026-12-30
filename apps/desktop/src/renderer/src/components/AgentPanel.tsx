@@ -3,6 +3,7 @@ import type { AgentEvent, AgentMode, AgentState, BlastRadius, BuildReceipt, Conf
 import { Icon } from './Icon'
 import { MultiAgentBoard } from './MultiAgentBoard'
 import { BuildReceiptCard } from './agent-panel/build-receipt'
+import { t as say, tf as sayWith, isolate, getLocale, useTranslation } from '../i18n'
 import {
   ActiveContext,
   ActivityFeed,
@@ -73,6 +74,10 @@ export function AgentPanel(props: {
   showGit?: boolean
 }): React.JSX.Element {
   const { projectPath, providerId, model } = props
+  /* Wording. `t`/`tf`/`tn` follow the language chosen on the Welcome screen and re-render when it
+     changes. The event listener and the async handlers below are bound once, so they use the
+     module-level `say`/`sayWith` instead, which read the language at the moment they speak. */
+  const { t, tf, tr, locale, dir } = useTranslation()
 
   /** The AI Build Receipt for the most recent run — what it did, measured. */
   const [receipt, setReceipt] = useState<BuildReceipt | null>(null)
@@ -239,7 +244,7 @@ export function AgentPanel(props: {
             ].filter(Boolean).join(' ')
             // Visible in the transcript, not a silent background action — the whole point of Relay
             // is that the handoff is something you can see happen.
-            push({ kind: 'done', text: `Handed off to ${toProvider}…` })
+            push({ kind: 'done', text: sayWith('agent.relay.handedOff', { provider: isolate(getLocale(), toProvider) }) })
             void window.studio.agentStart({
               projectPath: propsRef.current.projectPath,
               instruction: followUp,
@@ -328,9 +333,9 @@ export function AgentPanel(props: {
       provider: providerId,
       model: model.trim() || undefined
     })
-    if (res.queued) push({ kind: 'done', text: 'Queued — this runs when the current task finishes' })
+    if (res.queued) push({ kind: 'done', text: say('agent.toast.queued') })
     if (!res.ok) {
-      push({ kind: 'err', text: res.error ?? 'Could not start the agent' })
+      push({ kind: 'err', text: res.error ?? say('agent.toast.couldNotStart') })
       relayCapturing.current = null
     }
   }
@@ -338,14 +343,14 @@ export function AgentPanel(props: {
   async function apply(ids: string[] | 'all'): Promise<void> {
     const res = await window.studio.agentApply(ids)
     if (!res.ok) {
-      push({ kind: 'err', text: res.error ?? 'Apply failed' })
+      push({ kind: 'err', text: res.error ?? say('agent.toast.applyFailed') })
       return
     }
     setStaged((cur) => (ids === 'all' ? [] : cur.filter((e) => !ids.includes(e.id))))
     propsRef.current.onApplied(res.applied)
     const problems = res.verify
       .filter((v) => !v.ok)
-      .map((v) => ({ message: v.error ?? 'Syntax check failed', file: v.path }))
+      .map((v) => ({ message: v.error ?? say('agent.toast.syntaxFailed'), file: v.path }))
     if (problems.length > 0) propsRef.current.onProblems(problems)
   }
 
@@ -394,26 +399,31 @@ export function AgentPanel(props: {
   const compact = dockHeight > 0 && dockHeight < COMPACT_BELOW && !forceExpanded
 
   const artifacts = useMemo(() => {
-    const list = deriveArtifacts(msgs, applied)
+    const list = deriveArtifacts(msgs, applied, tr)
     if (!receipt) return list
     /* The receipt goes FIRST: of everything in this list it is the only item that shows the change
        actually working, rather than describing it. */
     return [
       {
         id: 'receipt',
-        title: 'Build receipt',
-        summary: `${receipt.files.length} file${receipt.files.length === 1 ? '' : 's'} · ${receipt.checks.passed}/${receipt.checks.ran} checks · ~${receipt.tokens.estTokens.toLocaleString()} tokens`,
+        title: tr.t('agent.receipt.artifactTitle'),
+        summary: tr.tf('agent.receipt.artifactSummary', {
+          files: tr.tn('count.files', receipt.files.length),
+          passed: receipt.checks.passed,
+          ran: receipt.checks.ran,
+          tokens: receipt.tokens.estTokens.toLocaleString()
+        }),
         body: receipt.summary,
         icon: 'check' as const,
         image: receipt.snapshot
       },
       ...list
     ]
-  }, [msgs, applied, receipt])
-  const diffFiles = useMemo(() => deriveDiffFiles(staged), [staged])
+  }, [msgs, applied, receipt, tr])
+  const diffFiles = useMemo(() => deriveDiffFiles(staged, tr), [staged, tr])
   const appliedFiles = useMemo(() => deriveAppliedFiles(applied), [applied])
   const { current: currentFile } = useMemo(() => deriveActiveFiles(staged, applied), [staged, applied])
-  const activityItems = useMemo(() => deriveActivity(applied), [applied])
+  const activityItems = useMemo(() => deriveActivity(applied, tr), [applied, tr])
   const contextData = useMemo(
     () => deriveContext({ projectPath, currentFile: currentFile ?? null, blast }),
     [projectPath, currentFile, blast]
@@ -456,19 +466,19 @@ export function AgentPanel(props: {
   // Attention strip: staged approvals, held secrets, blocked commands, failed checks.
   const hasBlockedCommand = useMemo(() => thread.some((t) => t.kind === 'warn'), [thread])
   const attentionItems = useMemo(
-    () => deriveAttention({ stagedCount: staged.length, secrets, hasBlockedCommand, latestVerify }),
-    [staged.length, secrets, hasBlockedCommand, latestVerify]
+    () => deriveAttention({ stagedCount: staged.length, secrets, hasBlockedCommand, latestVerify }, tr),
+    [staged.length, secrets, hasBlockedCommand, latestVerify, tr]
   )
   /** What the compact line reports, so collapsing the middle never hides that something happened. */
   const compactSummary = useMemo(() => {
     const bits: string[] = []
     const tasks = (snap?.finished?.length ?? 0) + (snap?.active ? 1 : 0)
-    if (tasks) bits.push(`${tasks} task${tasks === 1 ? '' : 's'}`)
-    if (diffFiles.length) bits.push(`${diffFiles.length} file${diffFiles.length === 1 ? '' : 's'} to review`)
-    if (steps.length) bits.push(`${steps.length} step${steps.length === 1 ? '' : 's'}`)
-    if (artifacts.length) bits.push(`${artifacts.length} artifact${artifacts.length === 1 ? '' : 's'}`)
+    if (tasks) bits.push(tr.tn('agent.compact.tasks', tasks))
+    if (diffFiles.length) bits.push(tr.tn('agent.compact.filesToReview', diffFiles.length))
+    if (steps.length) bits.push(tr.tn('agent.compact.steps', steps.length))
+    if (artifacts.length) bits.push(tr.tn('agent.compact.artifacts', artifacts.length))
     return bits.join(' · ')
-  }, [snap, diffFiles.length, steps.length, artifacts.length])
+  }, [snap, diffFiles.length, steps.length, artifacts.length, tr])
 
   const healthRows = useMemo(
     () =>
@@ -479,16 +489,16 @@ export function AgentPanel(props: {
         devServer,
         git: props.showGit === false ? null : git,
         hasBlockedCommand
-      }),
-    [running, snap, latestVerify, devServer, git, hasBlockedCommand, props.showGit]
+      }, tr),
+    [running, snap, latestVerify, devServer, git, hasBlockedCommand, props.showGit, tr]
   )
 
   // Same source as the Mission Hero's title (mission.objective) — the header and the
   // Hero must never show two independently-sourced sentences for "the objective".
-  const title = mission.objective ? truncateTitle(mission.objective, 42) : 'Agent'
+  const title = mission.objective ? truncateTitle(mission.objective, 42, tr) : t('agent.title')
 
   return (
-    <div className={`agent-panel ${compact ? 'ap-compact-mode' : ''}`} ref={panelRef}>
+    <div className={`agent-panel ${compact ? 'ap-compact-mode' : ''}`} ref={panelRef} dir={dir} lang={locale}>
       <AgentHeader
         busy={running}
         title={title}
@@ -503,9 +513,9 @@ export function AgentPanel(props: {
           type="button"
           className={`ap-icon-btn ${relayArmed ? 'active' : ''}`}
           onClick={() => setRelayArmed((v) => !v)}
-          title="When this run finishes, hand its result to a second provider as context — not simultaneous, one after the other"
+          title={t('agent.relay.title')}
         >
-          <Icon name="arrow-enter" size={12} /> Relay
+          <Icon name="arrow-enter" size={12} /> {t('agent.relay.label')}
         </button>
         {relayArmed && (
           <>
@@ -513,7 +523,7 @@ export function AgentPanel(props: {
               className="ap-select"
               value={relayProviderId}
               onChange={(e) => setRelayProviderId(e.target.value)}
-              title="Hand off using this provider"
+              title={t('agent.relay.providerTitle')}
             >
               {props.providers.map((p) => (
                 <option key={p.id} value={p.id}>{p.label}</option>
@@ -549,10 +559,10 @@ export function AgentPanel(props: {
       {compact ? (
         <div className="ap-compact">
           <span className="ap-compact-text">
-            {compactSummary || 'Nothing to review yet'}
+            {compactSummary || t('agent.compact.nothing')}
           </span>
           <button type="button" className="btn btn-sm" onClick={() => setForceExpanded(true)}>
-            Show
+            {t('agent.compact.show')}
           </button>
         </div>
       ) : null}
@@ -567,7 +577,7 @@ export function AgentPanel(props: {
               const res = await window.studio.restoreCheckpoint(id)
               setRollingBack(false)
               propsRef.current.onApplied(res.restored ?? [], { actor: 'disk' })
-              push({ kind: 'done', text: `Rolled the run back — ${(res.restored ?? []).length} file(s) restored.` })
+              push({ kind: 'done', text: sayWith('agent.toast.rolledBack', { n: (res.restored ?? []).length }) })
               setReceipt(null)
             }}
           />
@@ -575,8 +585,8 @@ export function AgentPanel(props: {
 
         <CollapsibleSection
           id="timeline"
-          title="Execution Timeline"
-          info="Every tool call this run made, in order. Repeats collapse, so four reads read as one row with a count."
+          title={t('agent.sections.timeline.title')}
+          info={t('agent.sections.timeline.info')}
           hint={steps.length > 0 ? `${steps.length}` : undefined}
           collapsed={isCollapsed('timeline', steps.length === 0)}
           onToggle={toggle}
@@ -586,8 +596,8 @@ export function AgentPanel(props: {
 
         <CollapsibleSection
           id="activity"
-          title="Activity"
-          info="What actually landed on disk: one row per edit, plus the syntax check that ran after it."
+          title={t('agent.sections.activity.title')}
+          info={t('agent.sections.activity.info')}
           hint={activityItems.length > 0 ? `${activityItems.length}` : undefined}
           collapsed={isCollapsed('activity', activityItems.length === 0)}
           onToggle={toggle}
@@ -597,8 +607,8 @@ export function AgentPanel(props: {
 
         <CollapsibleSection
           id="context"
-          title="Context"
-          info="Where the agent is working right now — the folder, the current file, and how many files depend on it."
+          title={t('agent.sections.context.title')}
+          info={t('agent.sections.context.info')}
           hint={contextData.currentFile ? '1' : undefined}
           collapsed={isCollapsed('context', !contextData.currentFile)}
           onToggle={toggle}
@@ -608,8 +618,8 @@ export function AgentPanel(props: {
 
         <CollapsibleSection
           id="artifacts"
-          title="Artifacts"
-          info="Long explanations lifted out of the chat as cards, plus a summary of the files changed this session."
+          title={t('agent.sections.artifacts.title')}
+          info={t('agent.sections.artifacts.info')}
           hint={artifacts.length > 0 ? `${artifacts.length}` : undefined}
           collapsed={isCollapsed('artifacts', artifacts.length === 0)}
           onToggle={toggle}
@@ -617,16 +627,16 @@ export function AgentPanel(props: {
           <ArtifactPanel artifacts={artifacts} />
         </CollapsibleSection>
 
-        <CollapsibleSection id="chat" title="Chat" info="The conversation itself — what you asked, and what it said back." collapsible={false} collapsed={false} onToggle={toggle}>
+        <CollapsibleSection id="chat" title={t('agent.sections.chat.title')} info={t('agent.sections.chat.info')} collapsible={false} collapsed={false} onToggle={toggle}>
           <Conversation messages={msgs} streaming={running} />
         </CollapsibleSection>
 
         <div ref={diffRef}>
           <CollapsibleSection
             id="diff"
-            title="Diff Preview"
-            info="The code changes, with Apply and Reject. The chips on each row are the guardrails: confidence, blast radius, blind edit, and any secret held back."
-            hint={staged.length > 0 ? `${staged.length} staged` : undefined}
+            title={t('agent.sections.diff.title')}
+            info={t('agent.sections.diff.info')}
+            hint={staged.length > 0 ? tf('agent.sections.diff.stagedHint', { n: staged.length }) : undefined}
             collapsed={isCollapsed('diff', staged.length === 0 && appliedFiles.length === 0)}
             onToggle={toggle}
           >
@@ -643,7 +653,7 @@ export function AgentPanel(props: {
         </div>
       </div>
 
-      <CollapsibleSection id="health" title="Workspace Health" info="Live status of the checks, the agent, the preview server and git — what to know before you ship." collapsed={isCollapsed('health')} onToggle={toggle}>
+      <CollapsibleSection id="health" title={t('agent.sections.health.title')} info={t('agent.sections.health.info')} collapsed={isCollapsed('health')} onToggle={toggle}>
         <WorkspaceHealth rows={healthRows} />
       </CollapsibleSection>
 

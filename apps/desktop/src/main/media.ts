@@ -3,16 +3,17 @@ import { join, resolve, sep, extname } from 'node:path'
 import { getApiKey } from './keyvault'
 import { getAirGap } from './policy'
 import { errMessage } from './util'
+import { message, type Said } from '../shared/say'
 import {
   MEDIA_DIR,
   MEDIA_PROVIDERS,
   assetFileName,
-  describeMediaError,
+  mediaProblem,
   estimateUsd,
   getMediaModel,
   getMediaProvider,
   registerMockMediaProvider,
-  validatePrompt,
+  promptProblem,
   acceptsSource,
   isUsableSourceImage,
   type MediaKind,
@@ -62,7 +63,21 @@ interface AdapterResult {
   bytes?: Buffer
   ext?: string
   error?: string
+  said?: Said[]
 }
+
+/** A reason, in English, with the language-neutral note the screen speaks it from (ours only, never a provider's own words). */
+interface Problem {
+  error: string
+  said?: Said[]
+}
+const problem = (code: string, vars?: Said['vars']): Problem => {
+  const { message: error, said } = message(`@tools.media.err.${code}`, vars)
+  return { error, said }
+}
+const fail = (code: string, vars?: Said['vars']): Problem & { ok: false } => ({ ok: false, ...problem(code, vars) })
+/** A reason on its way through a `throw`, note and all. */
+const thrown = (p: Problem): Error => Object.assign(new Error(p.error), { said: p.said })
 
 export interface GenerateArgs {
   projectPath: string
@@ -81,7 +96,7 @@ export interface GenerateArgs {
    */
   sourceFile?: string
   /** Progress lines for the UI — video takes minutes, so silence would read as a hang. */
-  onProgress?: (note: string) => void
+  onProgress?: (note: string, said?: Said[]) => void
 }
 
 /** A starting picture, loaded once and handed to whichever adapter needs it in whichever shape. */
@@ -104,6 +119,7 @@ export interface GenerateResult {
   ok: boolean
   receipt?: MediaReceipt
   error?: string
+  said?: Said[]
 }
 
 /** Providers reject oversized uploads; catch it here so a doomed upload never costs time or money. */
@@ -143,16 +159,17 @@ function debugBody(label: string, status: number, body: string): void {
 }
 
 /** Read a failed response's body once, log it for the probe, and hand back the friendly message. */
-async function failure(label: string, res: Response): Promise<string> {
+async function failure(label: string, res: Response): Promise<Problem> {
   const body = await res.text().catch(() => '')
   debugBody(label, res.status, body)
-  return describeMediaError(label, res.status, body)
+  const { message: error, said } = mediaProblem(label, res.status, body)
+  return { error, said }
 }
 
 /** Download a finished asset URL (Replicate/fal/Veo all hand back a URL rather than inline bytes). */
 async function fetchBytes(url: string, headers: Record<string, string> = {}): Promise<Buffer> {
   const res = await req(url, { headers })
-  if (!res.ok) throw new Error(`Could not download the finished file (${res.status}).`)
+  if (!res.ok) throw thrown(problem('download', { status: res.status }))
   return Buffer.from(await res.arrayBuffer())
 }
 
@@ -167,26 +184,32 @@ function extFor(kind: MediaKind, hint?: string): string {
   return kind === 'video' ? 'mp4' : 'png'
 }
 
+/** One progress line: the English sentence, and the note the panel speaks it from. */
+function progress(send: GenerateArgs['onProgress'], code: string, vars?: Said['vars']): void {
+  const { message: note, said } = message(`@tools.media.progress.${code}`, vars)
+  send?.(note, said)
+}
+
 /**
  * Poll a status endpoint until it reports done. Shared by every long-running provider so the timeout,
  * the cancel-on-timeout message and the progress cadence are identical across them.
  */
 async function pollUntil<T>(
-  label: string,
-  check: () => Promise<{ done: boolean; failed?: string; value?: T }>,
-  onProgress?: (note: string) => void
+  kind: MediaKind,
+  check: () => Promise<{ done: boolean; failed?: Problem; value?: T }>,
+  onProgress?: GenerateArgs['onProgress']
 ): Promise<T> {
   const started = Date.now()
   let ticks = 0
   for (;;) {
     const r = await check()
-    if (r.failed) throw new Error(r.failed)
+    if (r.failed) throw thrown(r.failed)
     if (r.done && r.value !== undefined) return r.value
     if (Date.now() - started > POLL_TIMEOUT_MS) {
-      throw new Error(`${label} is still running after 10 minutes, so Studio stopped waiting. It may still finish on the provider's side — check your account there before paying for another run.`)
+      throw thrown(problem(kind === 'video' ? 'timeoutVideo' : 'timeoutImage'))
     }
     ticks++
-    if (ticks % 3 === 0) onProgress?.(`Still rendering… ${Math.round((Date.now() - started) / 1000)}s elapsed.`)
+    if (ticks % 3 === 0) progress(onProgress, 'still', { seconds: Math.round((Date.now() - started) / 1000) })
     await sleep(POLL_EVERY_MS)
   }
 }
@@ -208,24 +231,24 @@ async function openaiAdapter(a: GenerateArgs, key: string, label: string, src?: 
         headers: { Authorization: `Bearer ${key}` },
         body: form
       })
-      if (!edit.ok) return { ok: false, error: await failure(label, edit) }
+      if (!edit.ok) return { ok: false, ...(await failure(label, edit)) }
       const ed = (await edit.json()) as { data?: { b64_json?: string; url?: string }[] }
       const one = ed.data?.[0]
       if (one?.b64_json) return { ok: true, bytes: Buffer.from(one.b64_json, 'base64'), ext: 'png' }
       if (one?.url) return { ok: true, bytes: await fetchBytes(one.url), ext: extFor('image', one.url) }
-      return { ok: false, error: `${label} returned no edited image.` }
+      return fail('noEdited', { provider: label })
     }
     const res = await req('https://api.openai.com/v1/images/generations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
       body: JSON.stringify({ model: a.model, prompt: a.prompt, n: 1, ...(a.size ? { size: a.size } : {}) })
     })
-    if (!res.ok) return { ok: false, error: await failure(label, res) }
+    if (!res.ok) return { ok: false, ...(await failure(label, res)) }
     const data = (await res.json()) as { data?: { b64_json?: string; url?: string }[] }
     const first = data.data?.[0]
     if (first?.b64_json) return { ok: true, bytes: Buffer.from(first.b64_json, 'base64'), ext: 'png' }
     if (first?.url) return { ok: true, bytes: await fetchBytes(first.url), ext: extFor('image', first.url) }
-    return { ok: false, error: `${label} returned no image.` }
+    return fail('noImage', { provider: label })
   }
 
   // Video: create the job, then poll it, then download the rendered content. A reference frame has
@@ -251,17 +274,17 @@ async function openaiAdapter(a: GenerateArgs, key: string, label: string, src?: 
     createHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }
   }
   const create = await req('https://api.openai.com/v1/videos', { method: 'POST', headers: createHeaders, body: createBody })
-  if (!create.ok) return { ok: false, error: await failure(label, create) }
+  if (!create.ok) return { ok: false, ...(await failure(label, create)) }
   const job = (await create.json()) as { id?: string; status?: string; error?: { message?: string } }
-  if (!job.id) return { ok: false, error: `${label} did not start the video job.` }
+  if (!job.id) return fail('videoNotStarted', { provider: label })
 
   await pollUntil<true>(
-    'The video',
+    'video',
     async () => {
       const s = await req(`https://api.openai.com/v1/videos/${job.id}`, { headers: { Authorization: `Bearer ${key}` } })
       if (!s.ok) return { done: false, failed: await failure(label, s) }
       const st = (await s.json()) as { status?: string; error?: { message?: string } }
-      if (st.status === 'failed') return { done: false, failed: st.error?.message ?? `${label} failed to render the video.` }
+      if (st.status === 'failed') return { done: false, failed: st.error?.message ? { error: st.error.message } : problem('videoFailed', { provider: label }) }
       return st.status === 'completed' ? { done: true, value: true as const } : { done: false }
     },
     a.onProgress
@@ -285,7 +308,7 @@ async function geminiAdapter(a: GenerateArgs, key: string, label: string, src?: 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ contents: [{ parts }] })
       })
-      if (!gc.ok) return { ok: false, error: await failure(label, gc) }
+      if (!gc.ok) return { ok: false, ...(await failure(label, gc)) }
       const data = (await gc.json()) as {
         candidates?: { content?: { parts?: { inlineData?: { data?: string; mimeType?: string }; inline_data?: { data?: string; mime_type?: string } }[] } }[]
       }
@@ -296,7 +319,7 @@ async function geminiAdapter(a: GenerateArgs, key: string, label: string, src?: 
         const b64 = inline?.data
         if (b64) return { ok: true, bytes: Buffer.from(b64, 'base64'), ext: extFor('image', (inline as { mimeType?: string; mime_type?: string })?.mimeType ?? (inline as { mime_type?: string })?.mime_type) }
       }
-      return { ok: false, error: `${label} returned no image.` }
+      return fail('noImage', { provider: label })
     }
     const res = await req(`${base}/models/${encodeURIComponent(a.model)}:predict?key=${encodeURIComponent(key)}`, {
       method: 'POST',
@@ -306,10 +329,10 @@ async function geminiAdapter(a: GenerateArgs, key: string, label: string, src?: 
         parameters: { sampleCount: 1, ...(a.size ? { aspectRatio: a.size } : {}) }
       })
     })
-    if (!res.ok) return { ok: false, error: await failure(label, res) }
+    if (!res.ok) return { ok: false, ...(await failure(label, res)) }
     const data = (await res.json()) as { predictions?: { bytesBase64Encoded?: string; mimeType?: string }[] }
     const p = data.predictions?.[0]
-    if (!p?.bytesBase64Encoded) return { ok: false, error: `${label} returned no image.` }
+    if (!p?.bytesBase64Encoded) return fail('noImage', { provider: label })
     return { ok: true, bytes: Buffer.from(p.bytesBase64Encoded, 'base64'), ext: extFor('image', p.mimeType) }
   }
 
@@ -332,12 +355,12 @@ async function geminiAdapter(a: GenerateArgs, key: string, label: string, src?: 
       }
     })
   })
-  if (!start.ok) return { ok: false, error: await failure(label, start) }
+  if (!start.ok) return { ok: false, ...(await failure(label, start)) }
   const op = (await start.json()) as { name?: string }
-  if (!op.name) return { ok: false, error: `${label} did not start the video job.` }
+  if (!op.name) return fail('videoNotStarted', { provider: label })
 
   const uri = await pollUntil<string>(
-    'The video',
+    'video',
     async () => {
       const s = await req(`${base}/${op.name}?key=${encodeURIComponent(key)}`, {})
       if (!s.ok) return { done: false, failed: await failure(label, s) }
@@ -346,10 +369,10 @@ async function geminiAdapter(a: GenerateArgs, key: string, label: string, src?: 
         error?: { message?: string }
         response?: { generateVideoResponse?: { generatedSamples?: { video?: { uri?: string } }[] } }
       }
-      if (st.error?.message) return { done: false, failed: st.error.message }
+      if (st.error?.message) return { done: false, failed: { error: st.error.message } }
       if (!st.done) return { done: false }
       const found = st.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri
-      return found ? { done: true, value: found } : { done: false, failed: `${label} finished but returned no video.` }
+      return found ? { done: true, value: found } : { done: false, failed: problem('noVideo', { provider: label }) }
     },
     a.onProgress
   )
@@ -367,7 +390,7 @@ async function replicateAdapter(a: GenerateArgs, key: string, label: string, src
      of a hosted URL, which is what keeps this working with a purely local file. */
   if (src) {
     const field = getMediaModel(a.providerId, a.model)?.sourceKey
-    if (!field) return { ok: false, error: `${label}'s "${a.model}" does not take a starting photo. Pick a model labelled "edit a photo" or "animate a photo".` }
+    if (!field) return fail('noSourceField', { provider: label, model: a.model })
     input[field] = asDataUri(src)
   }
 
@@ -376,21 +399,21 @@ async function replicateAdapter(a: GenerateArgs, key: string, label: string, src
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
     body: JSON.stringify({ input })
   })
-  if (!create.ok) return { ok: false, error: await failure(label, create) }
+  if (!create.ok) return { ok: false, ...(await failure(label, create)) }
   const pred = (await create.json()) as { id?: string; urls?: { get?: string }; error?: string }
   const statusUrl = pred.urls?.get ?? (pred.id ? `https://api.replicate.com/v1/predictions/${pred.id}` : null)
-  if (!statusUrl) return { ok: false, error: `${label} did not start the job.` }
+  if (!statusUrl) return fail('notStarted', { provider: label })
 
   const out = await pollUntil<string>(
-    a.kind === 'video' ? 'The video' : 'The image',
+    a.kind,
     async () => {
       const s = await req(statusUrl, { headers: { Authorization: `Bearer ${key}` } })
       if (!s.ok) return { done: false, failed: await failure(label, s) }
       const st = (await s.json()) as { status?: string; output?: string | string[]; error?: string }
-      if (st.status === 'failed' || st.status === 'canceled') return { done: false, failed: st.error ?? `${label} could not finish this generation.` }
+      if (st.status === 'failed' || st.status === 'canceled') return { done: false, failed: st.error ? { error: st.error } : problem('notFinished', { provider: label }) }
       if (st.status !== 'succeeded') return { done: false }
       const url = Array.isArray(st.output) ? st.output[0] : st.output
-      return url ? { done: true, value: url } : { done: false, failed: `${label} finished but returned nothing.` }
+      return url ? { done: true, value: url } : { done: false, failed: problem('nothing', { provider: label }) }
     },
     a.onProgress
   )
@@ -404,7 +427,7 @@ async function falAdapter(a: GenerateArgs, key: string, label: string, src?: Sou
   if (a.seconds) input.duration = String(a.seconds)
   if (src) {
     const field = getMediaModel(a.providerId, a.model)?.sourceKey
-    if (!field) return { ok: false, error: `${label}'s "${a.model}" does not take a starting photo. Pick a model labelled "edit a photo" or "animate a photo".` }
+    if (!field) return fail('noSourceField', { provider: label, model: a.model })
     input[field] = asDataUri(src) // fal accepts a data URI wherever it documents an image_url
   }
   const auth = { Authorization: `Key ${key}` }
@@ -414,30 +437,30 @@ async function falAdapter(a: GenerateArgs, key: string, label: string, src?: Sou
     headers: { 'Content-Type': 'application/json', ...auth },
     body: JSON.stringify(input)
   })
-  if (!create.ok) return { ok: false, error: await failure(label, create) }
+  if (!create.ok) return { ok: false, ...(await failure(label, create)) }
   const q = (await create.json()) as { request_id?: string; status_url?: string; response_url?: string }
-  if (!q.status_url || !q.response_url) return { ok: false, error: `${label} did not queue the job.` }
+  if (!q.status_url || !q.response_url) return fail('notQueued', { provider: label })
 
   await pollUntil<true>(
-    a.kind === 'video' ? 'The video' : 'The image',
+    a.kind,
     async () => {
       const s = await req(q.status_url!, { headers: auth })
       if (!s.ok) return { done: false, failed: await failure(label, s) }
       const st = (await s.json()) as { status?: string; error?: unknown }
-      if (st.status === 'ERROR') return { done: false, failed: `${label} could not finish this generation.` }
+      if (st.status === 'ERROR') return { done: false, failed: problem('notFinished', { provider: label }) }
       return st.status === 'COMPLETED' ? { done: true, value: true as const } : { done: false }
     },
     a.onProgress
   )
 
   const done = await req(q.response_url, { headers: auth })
-  if (!done.ok) return { ok: false, error: await failure(label, done) }
+  if (!done.ok) return { ok: false, ...(await failure(label, done)) }
   const body = (await done.json()) as {
     images?: { url?: string; content_type?: string }[]
     video?: { url?: string; content_type?: string }
   }
   const asset = a.kind === 'video' ? body.video : body.images?.[0]
-  if (!asset?.url) return { ok: false, error: `${label} finished but returned no file.` }
+  if (!asset?.url) return fail('noFile', { provider: label })
   return { ok: true, bytes: await fetchBytes(asset.url), ext: extFor(a.kind, asset.content_type ?? asset.url) }
 }
 
@@ -445,7 +468,7 @@ async function stabilityAdapter(a: GenerateArgs, key: string, label: string, src
   // No Stability model here declares source support, so this is belt-and-braces for a hand-typed
   // model id. Refusing is better than posting a photo to an endpoint that would ignore it and still
   // charge for the generation.
-  if (src) return { ok: false, error: `${label} is set up here for making new pictures only. To edit or animate an existing photo, choose OpenAI, Google, Replicate or fal.ai.` }
+  if (src) return fail('newOnly', { provider: label })
   // Stability takes multipart, not JSON, and streams the image back as raw bytes.
   const form = new FormData()
   form.append('prompt', a.prompt)
@@ -457,7 +480,7 @@ async function stabilityAdapter(a: GenerateArgs, key: string, label: string, src
     headers: { Authorization: `Bearer ${key}`, Accept: 'image/*' },
     body: form
   })
-  if (!res.ok) return { ok: false, error: await failure(label, res) }
+  if (!res.ok) return { ok: false, ...(await failure(label, res)) }
   return { ok: true, bytes: Buffer.from(await res.arrayBuffer()), ext: 'png' }
 }
 
@@ -498,18 +521,18 @@ async function mockAdapter(a: GenerateArgs, src?: SourceImage): Promise<AdapterR
 function safeUnder(root: string, rel: string): string {
   const abs = resolve(root, rel)
   const rootResolved = resolve(root)
-  if (abs !== rootResolved && !abs.startsWith(rootResolved + sep)) throw new Error('Path is outside the project folder.')
+  if (abs !== rootResolved && !abs.startsWith(rootResolved + sep)) throw thrown(problem('outside'))
   return abs
 }
 
 export async function generate(a: GenerateArgs): Promise<GenerateResult> {
   const provider = getMediaProvider(a.providerId)
-  if (!provider) return { ok: false, error: `Unknown media provider: ${a.providerId}` }
+  if (!provider) return fail('unknownProvider', { id: a.providerId })
 
-  const badPrompt = validatePrompt(a.prompt)
-  if (badPrompt) return { ok: false, error: badPrompt }
-  if (!a.model.trim()) return { ok: false, error: 'Pick a model first.' }
-  if (!a.projectPath) return { ok: false, error: 'Open a project first — generated files are saved inside it.' }
+  const badPrompt = promptProblem(a.prompt)
+  if (badPrompt) return { ok: false, error: badPrompt.message, said: badPrompt.said }
+  if (!a.model.trim()) return fail('pickModel')
+  if (!a.projectPath) return fail('openProject')
 
   // Air-Gapped Mode: there is no on-device image or video model here, so unlike chat there is no
   // local fallback to offer. Say that plainly instead of failing with a network error.
@@ -522,29 +545,20 @@ export async function generate(a: GenerateArgs): Promise<GenerateResult> {
       airGap = false // a policy read must never break a paid action
     }
     if (airGap) {
-      return {
-        ok: false,
-        error: 'Air-Gapped Mode is on, and image/video generation always runs on the provider’s servers — there is no offline option. Turn it off in Settings → AI to use this.'
-      }
+      return fail('airGap')
     }
   }
 
   const key = isMock ? 'mock' : getApiKey(provider.id)
   if (!key) {
-    return {
-      ok: false,
-      error: `No ${provider.label} API key yet. Add one in Settings → AI keys — it is billed to your own ${provider.label} account. ${provider.planNote}`
-    }
+    return fail('noKey', { provider: provider.label, plan: [{ code: `@tools.media.plan.${provider.id}` }] })
   }
 
   // Spend cap checked BEFORE the request, using this generation's own estimate, so one expensive
   // video cannot sail past the ceiling and only get refused on the next click.
   const est = estimateUsd(a.providerId, a.model)
   if (usage.capUsd > 0 && usage.estUsd + (est ?? 0) >= usage.capUsd) {
-    return {
-      ok: false,
-      error: `This would pass your media budget for the session (about $${usage.capUsd.toFixed(2)}). Raise it in Settings → AI to keep generating.`
-    }
+    return fail('budget', { budget: `$${usage.capUsd.toFixed(2)}` })
   }
 
   /* "Start from a photo", resolved and read HERE — before a single request goes out. A missing file,
@@ -553,37 +567,26 @@ export async function generate(a: GenerateArgs): Promise<GenerateResult> {
   let src: SourceImage | undefined
   if (a.sourceFile) {
     if (!acceptsSource(a.providerId, a.model)) {
-      return {
-        ok: false,
-        error: `“${a.model}” cannot start from a photo. Pick a model labelled “edit a photo” or “animate a photo”, or clear the starting picture.`
-      }
+      return fail('noSource', { model: a.model })
     }
     if (!isUsableSourceImage(a.sourceFile)) {
-      return { ok: false, error: `A starting picture has to be a PNG, JPG or WebP — “${a.sourceFile.split('/').pop()}” is not.` }
+      return fail('sourceType', { file: a.sourceFile.split('/').pop() ?? '' })
     }
     try {
       const abs = safeUnder(a.projectPath, a.sourceFile)
       const st = statSync(abs)
       if (!st.isFile()) throw new Error('not a file')
       if (st.size > SOURCE_MAX_BYTES) {
-        return { ok: false, error: `That starting picture is ${Math.round(st.size / (1024 * 1024))} MB. Providers reject anything over ${SOURCE_MAX_BYTES / (1024 * 1024)} MB — use a smaller one.` }
+        return fail('sourceSize', { mb: Math.round(st.size / (1024 * 1024)), max: SOURCE_MAX_BYTES / (1024 * 1024) })
       }
       src = { bytes: readFileSync(abs), mime: mimeForImage(a.sourceFile), name: a.sourceFile.split('/').pop() || 'source.png' }
     } catch {
-      return { ok: false, error: `Studio could not read the starting picture (${a.sourceFile}). It may have been moved or deleted.` }
+      return fail('sourceRead', { file: a.sourceFile })
     }
   }
 
   const started = Date.now()
-  a.onProgress?.(
-    src
-      ? a.kind === 'video'
-        ? 'Sending your photo to be animated — video usually takes a few minutes.'
-        : 'Sending your photo to be edited…'
-      : a.kind === 'video'
-        ? 'Sending the request — video usually takes a few minutes.'
-        : 'Sending the request…'
-  )
+  progress(a.onProgress, src ? (a.kind === 'video' ? 'animating' : 'editing') : a.kind)
 
   let out: AdapterResult
   try {
@@ -593,12 +596,12 @@ export async function generate(a: GenerateArgs): Promise<GenerateResult> {
     else if (provider.id === 'replicate') out = await replicateAdapter(a, key, provider.label, src)
     else if (provider.id === 'fal') out = await falAdapter(a, key, provider.label, src)
     else if (provider.id === 'stability') out = await stabilityAdapter(a, key, provider.label, src)
-    else out = { ok: false, error: `No adapter for ${provider.label}.` }
+    else out = fail('noAdapter', { provider: provider.label })
   } catch (e) {
-    out = { ok: false, error: errMessage(e) }
+    out = { ok: false, error: errMessage(e), said: (e as { said?: Said[] } | null)?.said }
   }
 
-  if (!out.ok || !out.bytes) return { ok: false, error: out.error ?? 'The provider returned nothing.' }
+  if (!out.ok || !out.bytes) return out.error === undefined ? fail('returnedNothing') : { ok: false, error: out.error, said: out.said }
 
   // Save into the project. A generation the user paid for is written to disk before anything else
   // happens, so a renderer crash between here and the reply cannot lose it.
@@ -636,7 +639,7 @@ export async function generate(a: GenerateArgs): Promise<GenerateResult> {
       /* the asset is what matters */
     }
   } catch (e) {
-    return { ok: false, error: `The provider produced the file but Studio could not save it: ${errMessage(e)}` }
+    return fail('notSaved', { detail: errMessage(e) })
   }
 
   usage.generations += 1
@@ -701,6 +704,7 @@ export function listMedia(projectPath: string): MediaReceipt[] {
       id: `${Math.round(mtime)}-${name}`,
       kind,
       prompt: '(no record of the prompt for this file)',
+      promptUnknown: true,
       providerId: '',
       providerLabel: 'Unknown',
       model: '',
@@ -714,6 +718,7 @@ export function listMedia(projectPath: string): MediaReceipt[] {
       const raw = JSON.parse(readFileSync(`${abs}.json`, 'utf8')) as Partial<MediaReceipt>
       // Trust disk for the physical facts; trust the sidecar for the story behind them.
       receipt = { ...receipt, ...raw, file: receipt.file, bytes, kind: raw.kind ?? kind }
+      if (raw.prompt !== undefined) delete receipt.promptUnknown
     } catch {
       /* sidecar missing or mangled — the file itself is still real */
     }
@@ -723,15 +728,15 @@ export function listMedia(projectPath: string): MediaReceipt[] {
 }
 
 /** Delete one generated asset and its sidecar. Refuses anything outside `assets/generated`. */
-export function deleteMedia(projectPath: string, relFile: string): { ok: boolean; error?: string } {
+export function deleteMedia(projectPath: string, relFile: string): { ok: boolean; error?: string; said?: Said[] } {
   try {
-    if (!relFile.startsWith(`${MEDIA_DIR}/`)) return { ok: false, error: 'Only files Studio generated can be removed here.' }
+    if (!relFile.startsWith(`${MEDIA_DIR}/`)) return fail('notOurs')
     const abs = safeUnder(projectPath, relFile)
     rmSync(abs, { force: true })
     rmSync(`${abs}.json`, { force: true })
     return { ok: true }
   } catch (e) {
-    return { ok: false, error: errMessage(e) }
+    return { ok: false, error: errMessage(e), said: (e as { said?: Said[] } | null)?.said }
   }
 }
 

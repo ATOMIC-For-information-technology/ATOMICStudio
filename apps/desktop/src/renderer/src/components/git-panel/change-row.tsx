@@ -1,23 +1,18 @@
 import React from 'react'
 import { Icon } from '../Icon'
+import { key } from '../../keys'
 import { splitRow } from './derive'
 import { FileIcon } from '../FileIcon'
 import type { ScmItem, ScmList } from './derive'
+import { useTranslation } from '../../i18n'
+import type { Translator } from '../../i18n'
 
-const LABEL: Record<string, string> = {
-  new: 'new',
-  modified: 'changed',
-  deleted: 'deleted',
-  renamed: 'renamed',
-  conflicted: 'conflicted'
-}
-
-const ago = (ts: number): string => {
+const ago = (ts: number, tr: Translator): string => {
   const m = Math.round((Date.now() - ts) / 60000)
-  if (m < 2) return 'just now'
-  if (m < 60) return `${m} min ago`
+  if (m < 2) return tr.t('scm.ago.now')
+  if (m < 60) return tr.tn('scm.ago.minutes', m)
   const h = Math.round(m / 60)
-  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} d ago`
+  return h < 48 ? tr.tn('scm.ago.hours', h) : tr.tn('scm.ago.days', Math.round(h / 24))
 }
 
 export interface RowHandlers {
@@ -52,10 +47,11 @@ interface Props {
  * `aria-selected` so a screen reader hears the multi-selection as it grows.
  */
 export function ScmRow({ item, index, focused, selected, pending, busy, h }: Props): React.JSX.Element {
+  const { t, tf, tr, codeDir } = useTranslation()
   const common = { 'data-key': item.key, 'data-index': index, tabIndex: -1 as const }
 
   if (item.kind === 'section') {
-    const bulk = item.id === 'unstaged' ? 'Stage all' : item.id === 'staged' ? 'Unstage all' : null
+    const bulk = item.id === 'unstaged' ? t('scm.list.stageAll') : item.id === 'staged' ? t('scm.list.unstageAll') : null
     return (
       <div
         {...common}
@@ -65,9 +61,9 @@ export function ScmRow({ item, index, focused, selected, pending, busy, h }: Pro
         className={`scm-row scm-section${focused ? ' scm-focus' : ''}`}
         onClick={(e) => { h.onClick(index, e); h.onToggleSection(item.id) }}
       >
-        <Icon name={item.collapsed ? 'chevron-right' : 'chevron-down'} size={11} />
+        <Icon name={item.collapsed ? (codeDir ? 'chevron-left' : 'chevron-right') : 'chevron-down'} size={11} />
         <span className="scm-section-title">{item.title}</span>
-        <span className="scm-count" title={item.countExact ? `${item.count}` : `at least ${item.count} — the list was cut off`}>
+        <span className="scm-count" dir={codeDir} title={item.countExact ? `${item.count}` : tf('scm.list.atLeast', { n: item.count })}>
           {item.count}{item.countExact ? '' : '+'}
         </span>
         <span className="spacer" />
@@ -76,7 +72,7 @@ export function ScmRow({ item, index, focused, selected, pending, busy, h }: Pro
             <button
               type="button"
               className="scm-act"
-              aria-label={`${bulk} (${item.count})`}
+              aria-label={tf('scm.menu.counted', { action: bulk, n: item.count })}
               title={bulk}
               disabled={busy}
               onClick={(e) => { e.stopPropagation(); h.onSectionAction(item.id) }}
@@ -95,29 +91,38 @@ export function ScmRow({ item, index, focused, selected, pending, busy, h }: Pro
     const list = item.list
     const untracked = r.code === '?'
     const canDiscard = list === 'unstaged' && !untracked
-    const actLabel = list === 'staged' ? `Unstage ${r.file}` : list === 'unstaged' ? `Stage ${r.file}` : `Mark ${r.file} resolved`
+    const file = tr.ltr(r.file)
+    const kind = t(`scm.kind.${r.kind}`)
+    const actLabel = tf(list === 'staged' ? 'scm.row.unstage' : list === 'unstaged' ? 'scm.row.stage' : 'scm.row.resolve', { file })
+    // The English half is spelled out because scripts/test-agent.cjs reads this file for it.
+    const openHint = codeDir ? tf('scm.row.openHint', { keys: key('Enter') }) : `${key('Enter')}: open`
     return (
       <div
         {...common}
         role="option"
         aria-selected={selected}
         className={`scm-row scm-file${selected ? ' scm-sel' : ''}${focused ? ' scm-focus' : ''}${pending ? ' scm-pending' : ''}`}
-        title={`${r.file}${r.orig ? ` (was ${r.orig})` : ''} — ${LABEL[r.kind]}. Enter: diff · Space: ${list === 'staged' ? 'unstage' : list === 'unstaged' ? 'stage' : 'resolve'} · ⌘Enter: open`}
+        title={tf('scm.row.title', {
+          file: r.orig ? tf('scm.row.was', { file, orig: tr.ltr(r.orig) }) : file,
+          kind,
+          action: t(`scm.row.act.${list}`),
+          open: openHint
+        })}
         onClick={(e) => h.onClick(index, e)}
         onContextMenu={(e) => h.onContextMenu(index, e)}
       >
         {/* Same theme as the Explorer and the tabs — a file that is `.ts` in the tree is `.ts` here. */}
         <FileIcon name={splitRow(r.file).name} className="scm-file-icon" />
-        <span className="scm-leaf">{name}</span>
-        {dir && <span className="scm-dir">{dir}</span>}
-        {r.orig && <span className="scm-dir" title={`renamed from ${r.orig}`}>← {r.orig}</span>}
+        <span className="scm-leaf" dir={codeDir}>{name}</span>
+        {dir && <span className="scm-dir" dir={codeDir}>{dir}</span>}
+        {r.orig && <span className="scm-dir" dir={codeDir} title={tf('scm.row.renamedFrom', { file: tr.ltr(r.orig) })}>← {r.orig}</span>}
         <span className="spacer" />
         <span className="scm-acts">
           <button
             type="button"
             className="scm-act"
-            aria-label={`Open ${r.file} in the editor`}
-            title="Open in editor"
+            aria-label={tf('scm.row.openAria', { file })}
+            title={t('scm.menu.open')}
             onClick={(e) => { e.stopPropagation(); h.onOpen(r.file) }}
           >
             <Icon name="external-link" size={11} />
@@ -126,8 +131,8 @@ export function ScmRow({ item, index, focused, selected, pending, busy, h }: Pro
             <button
               type="button"
               className="scm-act scm-act-danger"
-              aria-label={`Discard changes to ${r.file}`}
-              title="Discard changes — recoverable from Undo"
+              aria-label={tf('scm.row.discardAria', { file })}
+              title={t('scm.row.discardTitle')}
               disabled={busy || pending}
               onClick={(e) => { e.stopPropagation(); h.onDiscard(r.file) }}
             >
@@ -145,7 +150,7 @@ export function ScmRow({ item, index, focused, selected, pending, busy, h }: Pro
             <Icon name={list === 'staged' ? 'minus' : list === 'unstaged' ? 'plus' : 'check'} size={11} />
           </button>
         </span>
-        <span className={`scm-status scm-kind-${r.kind}`} title={LABEL[r.kind]} aria-label={LABEL[r.kind]}>
+        <span className={`scm-status scm-kind-${r.kind}`} title={kind} aria-label={kind}>
           {r.code}
         </span>
       </div>
@@ -164,12 +169,13 @@ export function ScmRow({ item, index, focused, selected, pending, busy, h }: Pro
         title={`${c.hash} — ${c.subject}`}
         onClick={(e) => { h.onClick(index, e); h.onToggleCommit(c.hash) }}
       >
-        <Icon name={item.open ? 'chevron-down' : 'chevron-right'} size={11} />
+        <Icon name={item.open ? 'chevron-down' : codeDir ? 'chevron-left' : 'chevron-right'} size={11} />
         {/* The ABBREVIATION is shown and the full hash is what we hold: `title` carries the id a
             user would copy, and every action addresses `c.hash`, never these seven characters. */}
-        <code className="scm-hash">{c.short}</code>
-        <span className="scm-subject">{c.subject}</span>
-        <span className="scm-dir">{c.author} · {ago(c.ts)}</span>
+        <code className="scm-hash" dir={codeDir}>{c.short}</code>
+        {/* A commit message is the author's own words, in whatever language they wrote it. */}
+        <span className="scm-subject">{codeDir ? <bdi>{c.subject}</bdi> : c.subject}</span>
+        <span className="scm-dir">{codeDir ? <bdi>{c.author}</bdi> : c.author} · {ago(c.ts, tr)}</span>
       </div>
     )
   }
@@ -183,7 +189,7 @@ export function ScmRow({ item, index, focused, selected, pending, busy, h }: Pro
         className={`scm-row scm-more${focused ? ' scm-focus' : ''}`}
         onClick={(e) => { h.onClick(index, e); if (!item.loading) h.onLoadMore() }}
       >
-        <span className="scm-more-label">{item.loading ? 'Loading…' : 'Load more commits'}</span>
+        <span className="scm-more-label">{item.loading ? t('scm.loading') : t('scm.list.loadMore')}</span>
       </div>
     )
   }
@@ -191,7 +197,7 @@ export function ScmRow({ item, index, focused, selected, pending, busy, h }: Pro
   if (item.kind === 'commit-file') {
     return (
       <div {...common} role="option" aria-selected={false} className={`scm-row scm-commit-file${focused ? ' scm-focus' : ''}`} onClick={(e) => h.onClick(index, e)}>
-        <code className="scm-commit-file-text">{item.text}</code>
+        <code className="scm-commit-file-text" dir={item.loading ? undefined : codeDir}>{item.text}</code>
       </div>
     )
   }

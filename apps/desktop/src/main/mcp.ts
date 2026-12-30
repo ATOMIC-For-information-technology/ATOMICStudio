@@ -4,6 +4,7 @@ import { join, dirname } from 'node:path'
 import { getAirGap } from './policy'
 import { audit } from './audit'
 import type { ConnectorInfo, ConnectorTool, McpCallResult } from '../shared/types'
+import type { Said } from '../shared/say'
 
 /**
  * MCP connectors — the extension mechanism.
@@ -114,15 +115,18 @@ export async function remove(id: string): Promise<void> {
 }
 
 /** Start a connector and read its tool list. Returns an error string instead of throwing. */
-export async function start(id: string): Promise<{ ok: boolean; tools?: ConnectorTool[]; error?: string }> {
-  if (getAirGap()) return { ok: false, error: 'Air-Gapped Mode is on — connectors are disabled.' }
+export async function start(id: string): Promise<{ ok: boolean; tools?: ConnectorTool[]; error?: string; said?: Said[] }> {
+  if (getAirGap()) return { ok: false, error: 'Air-Gapped Mode is on — connectors are disabled.', said: [{ code: '@settings.err.airGap' }] }
   const existing = live.get(id)
   if (existing) return { ok: true, tools: existing.tools }
 
   const cfg = readConfig().find((c) => c.id === id)
-  if (!cfg) return { ok: false, error: `No connector "${id}".` }
+  if (!cfg) return { ok: false, error: `No connector "${id}".`, said: [{ code: '@settings.err.noConnector', vars: { id } }] }
   const mod = sdk()
-  if (!mod) return { ok: false, error: `Connectors unavailable: ${sdkError ?? 'MCP SDK failed to load'}` }
+  if (!mod) {
+    const reason = sdkError ?? 'MCP SDK failed to load'
+    return { ok: false, error: `Connectors unavailable: ${reason}`, said: [{ code: '@settings.err.noConnectors', vars: { reason } }] }
+  }
 
   try {
     const transport = new mod.StdioClientTransport({
@@ -182,10 +186,10 @@ export async function list(): Promise<ConnectorInfo[]> {
   })
 }
 
-export async function setEnabled(id: string, enabled: boolean): Promise<{ ok: boolean; tools?: ConnectorTool[]; error?: string }> {
+export async function setEnabled(id: string, enabled: boolean): Promise<{ ok: boolean; tools?: ConnectorTool[]; error?: string; said?: Said[] }> {
   const list = readConfig()
   const cfg = list.find((c) => c.id === id)
-  if (!cfg) return { ok: false, error: `No connector "${id}".` }
+  if (!cfg) return { ok: false, error: `No connector "${id}".`, said: [{ code: '@settings.err.noConnector', vars: { id } }] }
   cfg.enabled = enabled
   writeConfig(list)
   audit('connector.enabled', `${id}=${enabled}`)

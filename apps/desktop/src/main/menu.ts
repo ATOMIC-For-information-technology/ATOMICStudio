@@ -2,6 +2,7 @@ import { app, Menu, BrowserWindow, shell, type MenuItemConstructorOptions } from
 import { IPC } from '../shared/ipc'
 import { commandAllowed, modeSurface, DEFAULT_MODE, type StudioMode } from '../shared/mode'
 import { surfaceAllowed, type Role } from '../shared/roles'
+import { mainTranslator, setMainLocale } from './language'
 
 /**
  * The application menu.
@@ -99,172 +100,178 @@ function menu(label: string, items: Entry[]): MenuItemConstructorOptions | null 
 function template(): MenuItemConstructorOptions[] {
   const isMac = process.platform === 'darwin'
   const surface = modeSurface(ctx.mode)
+  const tr = mainTranslator()
+  const m = (key: string): string => tr.t(`menu.app.${key}`)
+  /** A standard item. English keeps the system's own label; Arabic names it, since macOS would not. */
+  const role = (name: NonNullable<MenuItemConstructorOptions['role']>): MenuItemConstructorOptions =>
+    tr.locale === 'en' ? { role: name } : { role: name, label: tr.t(`menu.role.${name}`) }
 
   const appMenu: (MenuItemConstructorOptions | null)[] = isMac
     ? [
         menu('ATOMIC Studio', [
-          { label: 'About ATOMIC Studio', click: () => send('help.about') },
+          { label: m('aboutAtomicStudio'), click: () => send('help.about') },
           { type: 'separator' },
-          cmd('Settings…', 'file.settings', 'CmdOrCtrl+,'),
+          cmd(m('settings'), 'file.settings', 'CmdOrCtrl+,'),
           { type: 'separator' },
-          { role: 'services' },
+          role('services'),
           { type: 'separator' },
-          { role: 'hide' },
-          { role: 'hideOthers' },
-          { role: 'unhide' },
+          role('hide'),
+          role('hideOthers'),
+          role('unhide'),
           { type: 'separator' },
-          { role: 'quit' }
+          role('quit')
         ])
       ]
     : []
 
   return [
     ...appMenu,
-    menu('File', [
-      cmd('New File…', 'file.newFile', 'CmdOrCtrl+N', { needsProject: true }),
-      cmd('New Folder…', 'file.newFolder', undefined, { needsProject: true }),
-      cmd('New Window', 'file.newWindow', 'Shift+CmdOrCtrl+N'),
+    menu(m('file'), [
+      cmd(m('newFile'), 'file.newFile', 'CmdOrCtrl+N', { needsProject: true }),
+      cmd(m('newFolder'), 'file.newFolder', undefined, { needsProject: true }),
+      cmd(m('newWindow'), 'file.newWindow', 'Shift+CmdOrCtrl+N'),
       { type: 'separator' },
-      cmd('Open Project…', 'file.open', 'CmdOrCtrl+O'),
-      cmd('New Project…', 'file.newProject'),
+      cmd(m('openProject'), 'file.open', 'CmdOrCtrl+O'),
+      cmd(m('newProject'), 'file.newProject'),
       { type: 'separator' },
-      cmd('Save', 'file.save', 'CmdOrCtrl+S', { needsProject: true }),
-      cmd('Save All', 'file.saveAll', 'Alt+CmdOrCtrl+S', { needsProject: true }),
+      cmd(m('save'), 'file.save', 'CmdOrCtrl+S', { needsProject: true }),
+      cmd(m('saveAll'), 'file.saveAll', 'Alt+CmdOrCtrl+S', { needsProject: true }),
       { type: 'separator' },
-      cmd('Close Editor', 'file.closeEditor', 'CmdOrCtrl+W', { needsProject: true }),
-      cmd('Close Project', 'file.closeProject', undefined, { needsProject: true }),
-      { label: 'Close Window', accelerator: 'Shift+CmdOrCtrl+W', role: 'close' },
-      ...(isMac ? [] : [{ type: 'separator' } as MenuItemConstructorOptions, cmd('Settings…', 'file.settings', 'CmdOrCtrl+,')]),
-      ...(isMac ? [] : [{ type: 'separator' } as MenuItemConstructorOptions, { role: 'quit' as const }])
+      cmd(m('closeEditor'), 'file.closeEditor', 'CmdOrCtrl+W', { needsProject: true }),
+      cmd(m('closeProject'), 'file.closeProject', undefined, { needsProject: true }),
+      { label: m('closeWindow'), accelerator: 'Shift+CmdOrCtrl+W', role: 'close' },
+      ...(isMac ? [] : [{ type: 'separator' } as MenuItemConstructorOptions, cmd(m('settings'), 'file.settings', 'CmdOrCtrl+,')]),
+      ...(isMac ? [] : [{ type: 'separator' } as MenuItemConstructorOptions, role('quit')])
     ]),
-    menu('Edit', [
+    menu(m('edit'), [
       // Roles, not custom handlers: these must work in every input, the terminal and Monaco,
       // and only the platform's own undo stack knows which of those has focus.
-      { role: 'undo' },
-      { role: 'redo' },
+      role('undo'),
+      role('redo'),
       { type: 'separator' },
-      { role: 'cut' },
-      { role: 'copy' },
-      { role: 'paste' },
-      { role: 'selectAll' },
+      role('cut'),
+      role('copy'),
+      role('paste'),
+      role('selectAll'),
       { type: 'separator' },
-      cmd('Find', 'edit.find', 'CmdOrCtrl+F', { needsProject: true }),
-      cmd('Replace', 'edit.replace', 'Alt+CmdOrCtrl+F', { needsProject: true }),
+      cmd(m('find'), 'edit.find', 'CmdOrCtrl+F', { needsProject: true }),
+      cmd(m('replace'), 'edit.replace', 'Alt+CmdOrCtrl+F', { needsProject: true }),
       { type: 'separator' },
-      cmd('Toggle Line Comment', 'edit.comment', 'CmdOrCtrl+/', { needsProject: true }),
-      cmd('Format Document', 'edit.format', 'Shift+Alt+F', { needsProject: true }),
+      cmd(m('toggleLineComment'), 'edit.comment', 'CmdOrCtrl+/', { needsProject: true }),
+      cmd(m('formatDocument'), 'edit.format', 'Shift+Alt+F', { needsProject: true }),
       { type: 'separator' },
-      cmd('Edit with AI…', 'edit.ai', 'CmdOrCtrl+K', { needsProject: true }),
-      cmd('Undo Last AI Change', 'edit.undoAi', undefined, { needsProject: true })
+      cmd(m('editWithAi'), 'edit.ai', 'CmdOrCtrl+K', { needsProject: true }),
+      cmd(m('undoLastAiChange'), 'edit.undoAi', undefined, { needsProject: true })
     ]),
     // Every item here is a Monaco cursor command, so the whole menu belongs to the code surface.
     // In Builder Mode it would be a menu of shortcuts for an editor that isn't on screen.
     surface.code
-      ? menu('Selection', [
-          { role: 'selectAll' },
+      ? menu(m('selection'), [
+          role('selectAll'),
           { type: 'separator' },
-          cmd('Expand Selection', 'sel.expand', 'Ctrl+Shift+Right', { needsProject: true }),
-          cmd('Shrink Selection', 'sel.shrink', 'Ctrl+Shift+Left', { needsProject: true }),
+          cmd(m('expandSelection'), 'sel.expand', 'Ctrl+Shift+Right', { needsProject: true }),
+          cmd(m('shrinkSelection'), 'sel.shrink', 'Ctrl+Shift+Left', { needsProject: true }),
           { type: 'separator' },
-          cmd('Copy Line Up', 'sel.copyLineUp', 'Shift+Alt+Up', { needsProject: true }),
-          cmd('Copy Line Down', 'sel.copyLineDown', 'Shift+Alt+Down', { needsProject: true }),
-          cmd('Move Line Up', 'sel.moveLineUp', 'Alt+Up', { needsProject: true }),
-          cmd('Move Line Down', 'sel.moveLineDown', 'Alt+Down', { needsProject: true }),
+          cmd(m('copyLineUp'), 'sel.copyLineUp', 'Shift+Alt+Up', { needsProject: true }),
+          cmd(m('copyLineDown'), 'sel.copyLineDown', 'Shift+Alt+Down', { needsProject: true }),
+          cmd(m('moveLineUp'), 'sel.moveLineUp', 'Alt+Up', { needsProject: true }),
+          cmd(m('moveLineDown'), 'sel.moveLineDown', 'Alt+Down', { needsProject: true }),
           { type: 'separator' },
-          cmd('Add Cursor Above', 'sel.cursorAbove', 'Alt+CmdOrCtrl+Up', { needsProject: true }),
-          cmd('Add Cursor Below', 'sel.cursorBelow', 'Alt+CmdOrCtrl+Down', { needsProject: true }),
-          cmd('Select All Occurrences', 'sel.allOccurrences', 'Shift+CmdOrCtrl+L', { needsProject: true })
+          cmd(m('addCursorAbove'), 'sel.cursorAbove', 'Alt+CmdOrCtrl+Up', { needsProject: true }),
+          cmd(m('addCursorBelow'), 'sel.cursorBelow', 'Alt+CmdOrCtrl+Down', { needsProject: true }),
+          cmd(m('selectAllOccurrences'), 'sel.allOccurrences', 'Shift+CmdOrCtrl+L', { needsProject: true })
         ])
       : null,
-    menu('View', [
-      cmd('Command Palette…', 'view.palette', 'Shift+CmdOrCtrl+P'),
+    menu(m('view'), [
+      cmd(m('commandPalette'), 'view.palette', 'Shift+CmdOrCtrl+P'),
       { type: 'separator' },
-      cmd('Explorer', 'view.explorer', 'CmdOrCtrl+B'),
-      cmd('Search Everywhere', 'view.search'), // ⌘P is shown on Go ▸ Go to File, not twice
-      cmd('Source Control', 'view.scm', 'CmdOrCtrl+Shift+G'),
-      cmd('Extensions', 'view.extensions'),
-      cmd('Create images & video', 'view.media'),
-      cmd('Account', 'view.account'),
+      cmd(m('explorer'), 'view.explorer', 'CmdOrCtrl+B'),
+      cmd(m('searchEverywhere'), 'view.search'), // ⌘P is shown on Go ▸ Go to File, not twice
+      cmd(m('sourceControl'), 'view.scm', 'CmdOrCtrl+Shift+G'),
+      cmd(m('extensions'), 'view.extensions'),
+      cmd(m('createImagesVideo'), 'view.media'),
+      cmd(m('account'), 'view.account'),
       { type: 'separator' },
-      { label: ctx.panelOpen ? 'Hide Panel' : 'Show Panel', accelerator: 'CmdOrCtrl+J', click: () => send('view.togglePanel') },
-      cmd(ctx.agentOpen ? 'Hide Agent' : 'Show Agent', 'view.toggleAgent', 'CmdOrCtrl+Shift+A'),
-      cmd('Focus Mode', 'view.focusMode', 'CmdOrCtrl+Shift+F'),
+      { label: ctx.panelOpen ? m('hidePanel') : m('showPanel'), accelerator: 'CmdOrCtrl+J', click: () => send('view.togglePanel') },
+      cmd(ctx.agentOpen ? m('hideAgent') : m('showAgent'), 'view.toggleAgent', 'CmdOrCtrl+Shift+A'),
+      cmd(m('focusMode'), 'view.focusMode', 'CmdOrCtrl+Shift+F'),
       { type: 'separator' },
-      menu('Panel', [
-        cmd('Insight', 'panel.insight'),
-        cmd('Activity', 'panel.activity'),
-        cmd('Problems', 'panel.problems'),
-        cmd('Changes', 'panel.changes'),
-        cmd('Workspaces', 'panel.company'),
-        cmd('Terminal', 'panel.terminal')
+      menu(m('panel'), [
+        cmd(m('insight'), 'panel.insight'),
+        cmd(m('activity'), 'panel.activity'),
+        cmd(m('problems'), 'panel.problems'),
+        cmd(m('changes'), 'panel.changes'),
+        cmd(m('workspaces'), 'panel.company'),
+        cmd(m('terminal'), 'panel.terminal')
       ]),
       { type: 'separator' },
       {
-        label: 'Appearance',
+        label: m('appearance'),
         submenu: [
           // No accelerator here on purpose: VS Code's binding is the chord ⌘K ⌘T, and Electron
           // accelerators are single combos only. The renderer owns the chord; this is the discoverable
           // route to the same command.
-          { label: 'Colour Theme…', click: () => send('view.theme') },
+          { label: m('colourTheme'), click: () => send('view.theme') },
           { type: 'separator' },
-          { role: 'resetZoom' },
-          { role: 'zoomIn' },
-          { role: 'zoomOut' },
+          role('resetZoom'),
+          role('zoomIn'),
+          role('zoomOut'),
           { type: 'separator' },
-          { role: 'togglefullscreen' }
+          role('togglefullscreen')
         ]
       },
       { type: 'separator' },
-      { role: 'forceReload' },
-      { role: 'toggleDevTools' }
+      role('forceReload'),
+      role('toggleDevTools')
     ]),
-    menu('Go', [
-      cmd('Go to File…', 'go.file', 'CmdOrCtrl+P'),
-      cmd('Go to Symbol…', 'go.symbol', 'Shift+CmdOrCtrl+O', { needsProject: true }),
-      cmd('Go to Line/Column…', 'go.line', 'Ctrl+G', { needsProject: true }),
+    menu(m('go'), [
+      cmd(m('goToFile'), 'go.file', 'CmdOrCtrl+P'),
+      cmd(m('goToSymbol'), 'go.symbol', 'Shift+CmdOrCtrl+O', { needsProject: true }),
+      cmd(m('goToLineColumn'), 'go.line', 'Ctrl+G', { needsProject: true }),
       { type: 'separator' },
-      cmd('Next Editor', 'go.nextTab', 'Alt+CmdOrCtrl+Right', { needsProject: true }),
-      cmd('Previous Editor', 'go.prevTab', 'Alt+CmdOrCtrl+Left', { needsProject: true }),
+      cmd(m('nextEditor'), 'go.nextTab', 'Alt+CmdOrCtrl+Right', { needsProject: true }),
+      cmd(m('previousEditor'), 'go.prevTab', 'Alt+CmdOrCtrl+Left', { needsProject: true }),
       { type: 'separator' },
-      cmd('Preview Tab', 'go.preview')
+      cmd(m('previewTab'), 'go.preview')
     ]),
-    menu('Run', [
+    menu(m('run'), [
       {
-        label: ctx.previewRunning ? 'Stop Preview' : 'Run Preview',
+        label: ctx.previewRunning ? m('stopPreview') : m('runPreview'),
         accelerator: 'CmdOrCtrl+R',
         enabled: ctx.hasProject,
         click: () => send('run.togglePreview')
       },
-      cmd('Restart Preview', 'run.restartPreview', undefined, { needsProject: true }),
+      cmd(m('restartPreview'), 'run.restartPreview', undefined, { needsProject: true }),
       { type: 'separator' },
-      cmd('Run Doctor', 'run.doctor', undefined, { needsProject: true }),
-      cmd('Generate Tests for This File', 'run.genTests', undefined, { needsProject: true }),
+      cmd(m('runDoctor'), 'run.doctor', undefined, { needsProject: true }),
+      cmd(m('generateTestsForThisFile'), 'run.genTests', undefined, { needsProject: true }),
       { type: 'separator' },
-      cmd('Ask the Agent…', 'run.agent', 'CmdOrCtrl+I', { needsProject: true }),
-      cmd('Stop the Agent', 'run.stopAgent', undefined, { needsProject: true })
+      cmd(m('askTheAgent'), 'run.agent', 'CmdOrCtrl+I', { needsProject: true }),
+      cmd(m('stopTheAgent'), 'run.stopAgent', undefined, { needsProject: true })
     ]),
-    menu('Terminal', [
-      cmd('New Terminal', 'term.new', 'Ctrl+`', { needsProject: true }),
-      cmd('Show Terminal', 'term.show', undefined, { needsProject: true }),
+    menu(m('terminal'), [
+      cmd(m('newTerminal'), 'term.new', 'Ctrl+`', { needsProject: true }),
+      cmd(m('showTerminal'), 'term.show', undefined, { needsProject: true }),
       { type: 'separator' },
-      cmd('Clear Terminal', 'term.clear', undefined, { needsProject: true }),
-      cmd('Close Terminal', 'term.close', undefined, { needsProject: true })
+      cmd(m('clearTerminal'), 'term.clear', undefined, { needsProject: true }),
+      cmd(m('closeTerminal'), 'term.close', undefined, { needsProject: true })
     ]),
-    menu('Window', isMac
-      ? [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }, { type: 'separator' }, cmd('New Window', 'file.newWindow')]
-      : [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, cmd('New Window', 'file.newWindow'), { role: 'close' }]),
+    menu(m('window'), isMac
+      ? [role('minimize'), role('zoom'), { type: 'separator' }, role('front'), { type: 'separator' }, cmd(m('newWindow'), 'file.newWindow')]
+      : [role('minimize'), role('zoom'), { type: 'separator' }, cmd(m('newWindow'), 'file.newWindow'), role('close')]),
     {
       role: 'help',
+      ...(tr.locale === 'en' ? {} : { label: tr.t('menu.role.help') }),
       submenu: [
-        { label: 'About ATOMIC Studio', click: () => send('help.about') },
-        { label: 'Keyboard Shortcuts', click: () => send('help.shortcuts') },
+        { label: m('aboutAtomicStudio'), click: () => send('help.about') },
+        { label: m('keyboardShortcuts'), click: () => send('help.shortcuts') },
         { type: 'separator' },
-        { label: 'ATOMIC on the web', click: () => void shell.openExternal('https://atomic.limited') },
+        { label: m('atomicOnTheWeb'), click: () => void shell.openExternal('https://atomic.limited') },
         { type: 'separator' },
-        { role: 'toggleDevTools' }
+        role('toggleDevTools')
       ]
     }
-  ].filter((m): m is MenuItemConstructorOptions => m != null)
+  ].filter((entry): entry is MenuItemConstructorOptions => entry != null)
 }
 
 export function buildMenu(): void {
@@ -276,9 +283,11 @@ export function buildMenu(): void {
  * ("Run/Stop Preview", "Show/Hide Panel") and the project-dependent enabling only stay truthful if
  * the menu is rebuilt when that state changes. The renderer pushes it; cheap enough to just rebuild.
  */
-export function setMenuState(next: Partial<Ctx>): void {
+export function setMenuState({ locale, ...next }: Partial<Ctx> & { locale?: unknown }): void {
   const merged = { ...ctx, ...next }
+  const spoken = setMainLocale(locale)
   if (
+    !spoken &&
     merged.hasProject === ctx.hasProject &&
     merged.previewRunning === ctx.previewRunning &&
     merged.panelOpen === ctx.panelOpen &&

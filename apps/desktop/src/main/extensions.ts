@@ -5,6 +5,7 @@ import { execStream } from './terminal'
 import { audit } from './audit'
 import { getAirGap } from './policy'
 import * as mcp from './mcp'
+import { message, type Said } from '../shared/say'
 import type { ExtensionManifest, InstallResult, RegistryEntry } from '../shared/types'
 
 /**
@@ -21,6 +22,12 @@ import type { ExtensionManifest, InstallResult, RegistryEntry } from '../shared/
  */
 
 const MANIFEST = 'atomic-extension.json'
+
+/** A refusal in English, with the language-neutral note the screen speaks it from. */
+const fail = (code: string, vars?: Said['vars']): { ok: false; error: string; said: Said[] } => {
+  const { message: error, said } = message(`@tools.ext.err.${code}`, vars)
+  return { ok: false, error, said }
+}
 
 export function extensionsDir(): string {
   const dir = join(app.getPath('userData'), 'extensions')
@@ -89,7 +96,7 @@ function activate(m: ExtensionManifest, source: 'folder' | 'github' | 'registry'
 export function installFromFolder(srcDir: string): InstallResult {
   const src = resolve(srcDir)
   const m = readManifest(src)
-  if (!m) return { ok: false, error: `No valid ${MANIFEST} in ${basename(src)}.` }
+  if (!m) return fail('badFolder', { manifest: MANIFEST, folder: basename(src) })
   const dest = join(extensionsDir(), m.id)
   try {
     rmSync(dest, { recursive: true, force: true })
@@ -110,16 +117,16 @@ export function installFromFolder(srcDir: string): InstallResult {
  * https so a `file://` or `git@` URL can't be smuggled through, and the clone is shallow.
  */
 export async function installFromGit(url: string): Promise<InstallResult> {
-  if (getAirGap()) return { ok: false, error: 'Air-Gapped Mode is on — nothing is downloaded.' }
+  if (getAirGap()) return fail('airGap')
   if (!/^https:\/\/[\w.-]+\/[\w.\-/]+$/.test(url)) {
-    return { ok: false, error: 'Only https:// repository URLs can be installed.' }
+    return fail('httpsOnly')
   }
   const tmp = join(extensionsDir(), `.incoming-${Date.now()}`)
   try {
     const res = await execStream(`git clone --depth 1 ${JSON.stringify(url)} ${JSON.stringify(tmp)}`, extensionsDir(), () => {}, 120_000).done
-    if (res.code !== 0) return { ok: false, error: res.output.slice(-400) || 'clone failed' }
+    if (res.code !== 0) return res.output ? { ok: false, error: res.output.slice(-400) } : fail('cloneFailed')
     const m = readManifest(tmp)
-    if (!m) return { ok: false, error: `That repository has no ${MANIFEST} — it isn't an ATOMIC extension.` }
+    if (!m) return fail('notExtension', { manifest: MANIFEST })
     const dest = join(extensionsDir(), m.id)
     rmSync(dest, { recursive: true, force: true })
     cpSync(tmp, dest, { recursive: true })
@@ -135,7 +142,7 @@ export async function installFromGit(url: string): Promise<InstallResult> {
 
 export async function uninstall(id: string): Promise<InstallResult> {
   const dir = join(extensionsDir(), id)
-  if (!existsSync(dir)) return { ok: false, error: `"${id}" is not installed.` }
+  if (!existsSync(dir)) return fail('notInstalled', { id })
   rmSync(dir, { recursive: true, force: true })
   // Awaited: the connector must be gone from the registry before this reports success, or the panel
   // refreshes onto a connector whose files no longer exist.
@@ -153,14 +160,14 @@ export async function uninstall(id: string): Promise<InstallResult> {
  */
 const REGISTRY_URL = process.env.STUDIO_REGISTRY_URL || 'https://atomic.limited/studio/registry.json'
 
-export async function registry(): Promise<{ ok: boolean; entries: RegistryEntry[]; error?: string }> {
-  if (getAirGap()) return { ok: false, entries: [], error: 'Air-Gapped Mode is on — the registry is not fetched.' }
+export async function registry(): Promise<{ ok: boolean; entries: RegistryEntry[]; error?: string; said?: Said[] }> {
+  if (getAirGap()) return { ...fail('registryAirGap'), entries: [] }
   try {
     const res = await fetch(REGISTRY_URL, { headers: { accept: 'application/json' } })
-    if (!res.ok) return { ok: false, entries: [], error: `Registry returned ${res.status}.` }
+    if (!res.ok) return { ...fail('registryStatus', { status: res.status }), entries: [] }
     const data = (await res.json()) as unknown
     const raw = Array.isArray(data) ? data : (data as { extensions?: unknown }).extensions
-    if (!Array.isArray(raw)) return { ok: false, entries: [], error: 'The registry file is not a list.' }
+    if (!Array.isArray(raw)) return { ...fail('registryShape'), entries: [] }
     const installed = new Set(listInstalled().map((e) => e.id))
     return {
       ok: true,

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react'
+import { useTranslation } from '../i18n'
 import { Icon } from './Icon'
 
 /**
@@ -33,6 +34,7 @@ export function Modal({
   backdropClassName = 'modal-backdrop',
   children
 }: Props): React.JSX.Element {
+  const { t, codeDir } = useTranslation()
   const ref = useRef<HTMLDivElement>(null)
   const restoreTo = useRef<HTMLElement | null>(null)
 
@@ -84,13 +86,14 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={label}
+        dir={codeDir ? 'rtl' : undefined}
         tabIndex={-1}
         onKeyDown={onKeyDown}
       >
         {/* A visible exit. Esc and clicking the dimmed area both work, but neither is discoverable —
             a non-coder faced with a dialog and no × concludes they are stuck. */}
         {dismissible && (
-          <button type="button" className="modal-close" onClick={onClose} title="Close" aria-label="Close">
+          <button type="button" className="modal-close" onClick={onClose} title={t('menu.modal.close')} aria-label={t('menu.modal.close')}>
             <Icon name="close" size={14} />
           </button>
         )}

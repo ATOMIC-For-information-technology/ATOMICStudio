@@ -1,12 +1,14 @@
 import React, { useState } from 'react'
 import { Icon } from '../Icon'
+import { useTranslation } from '../../i18n'
+import { fill, hostLabel } from './wording'
 import type { RemoteView } from './derive'
 import type { ForgeRepo } from '../../../../shared/types'
 
 interface Props {
   remote: RemoteView
   branch: string
-  /** The server's name, for saying where the code is going in words rather than a URL. */
+  /** The server's name, for saying where the code is going in words rather than a URL. Ready to print. */
   serverName: string
   /** Repos this person may see on that server. Empty until asked for. */
   repos: ForgeRepo[]
@@ -33,6 +35,7 @@ interface Props {
  * fresh branch is worse than no button. Publish sends `push -u`, which is the thing meant.
  */
 export function RemoteBar(p: Props): React.JSX.Element | null {
+  const { t, tf, tr, codeDir } = useTranslation()
   const [url, setUrl] = useState('')
   const [manual, setManual] = useState(false)
   const [picked, setPicked] = useState('')
@@ -45,11 +48,14 @@ export function RemoteBar(p: Props): React.JSX.Element | null {
       <div className="scm-strip scm-strip-warn" role="status">
         <Icon name="upload" size={12} />
         <span>
-          <strong>{p.branch}</strong> has never been sent to <span title={p.remote.url}>{p.remote.host}</span>.
+          {fill(t('scm.remote.neverSent'), {
+            branch: <strong dir={codeDir}>{p.branch}</strong>,
+            host: <span title={p.remote.url}>{hostLabel(tr, p.remote.host)}</span>
+          })}
         </span>
         <span className="spacer" />
         <button type="button" className="btn btn-sm btn-primary" disabled={!!p.busy} onClick={p.onPublish}>
-          {p.busy === 'publish' ? 'Publishing…' : `Publish ${p.branch}`}
+          {p.busy === 'publish' ? t('scm.remote.publishing') : tf('scm.remote.publish', { branch: tr.ltr(p.branch) })}
         </button>
       </div>
     )
@@ -59,21 +65,21 @@ export function RemoteBar(p: Props): React.JSX.Element | null {
     return (
       <div className="scm-strip scm-strip-warn" role="status">
         <Icon name="alert" size={12} />
-        <span>Not connected to a server — nothing you commit leaves this machine.</span>
+        <span>{t('scm.remote.notConnected')}</span>
         <span className="spacer" />
-        <button type="button" className="btn btn-sm" onClick={p.onOpen}>Connect…</button>
+        <button type="button" className="btn btn-sm" onClick={p.onOpen}>{t('scm.remote.connect')}</button>
       </div>
     )
   }
 
   return (
-    <div className="scm-strip scm-strip-warn scm-strip-form" role="group" aria-label="Connect to a server">
+    <div className="scm-strip scm-strip-warn scm-strip-form" role="group" aria-label={t('scm.remote.label')}>
       {!manual ? (
         <>
           <select
             className="text-input scm-select"
             value={picked}
-            aria-label={`Repository on ${p.serverName}`}
+            aria-label={tf('scm.remote.repoOn', { server: p.serverName })}
             disabled={working}
             onChange={(e) => setPicked(e.target.value)}
             onFocus={() => {
@@ -83,25 +89,26 @@ export function RemoteBar(p: Props): React.JSX.Element | null {
             }}
           >
             <option value="">
-              {p.reposLoaded ? `choose a repo on ${p.serverName}…` : `load repos from ${p.serverName}…`}
+              {tf(p.reposLoaded ? 'scm.remote.choose' : 'scm.remote.load', { server: p.serverName })}
             </option>
             {p.repos.map((r) => (
               <option key={r.fullName} value={r.cloneUrl}>{r.fullName}</option>
             ))}
           </select>
           <button type="button" className="btn btn-sm btn-primary" disabled={!picked || working} onClick={() => p.onConnect(picked)}>
-            {p.busy === 'connect' ? 'Connecting…' : 'Connect & push'}
+            {p.busy === 'connect' ? t('scm.remote.connecting') : t('scm.remote.connectPush')}
           </button>
           <button type="button" className="btn btn-sm" disabled={working} onClick={() => setManual(true)}>
-            Use a URL
+            {t('scm.remote.useUrl')}
           </button>
         </>
       ) : (
         <>
           <input
             className="text-input"
+            dir={codeDir}
             placeholder="ssh://git@your-server/srv/atomic/git/project.git"
-            aria-label="Remote URL"
+            aria-label={t('scm.remote.url')}
             value={url}
             disabled={working}
             onChange={(e) => setUrl(e.target.value)}
@@ -110,19 +117,19 @@ export function RemoteBar(p: Props): React.JSX.Element | null {
             }}
           />
           <button type="button" className="btn btn-sm btn-primary" disabled={!url.trim() || working} onClick={() => p.onConnect(url.trim())}>
-            {p.busy === 'connect' ? 'Connecting…' : 'Connect & push'}
+            {p.busy === 'connect' ? t('scm.remote.connecting') : t('scm.remote.connectPush')}
           </button>
           <button type="button" className="btn btn-sm" disabled={working} onClick={() => setManual(false)}>
-            Back
+            {t('scm.remote.back')}
           </button>
         </>
       )}
-      <button type="button" className="scm-icon-btn" disabled={working} onClick={p.onCloseForm} aria-label="Close connect" title="Close">
+      <button type="button" className="scm-icon-btn" disabled={working} onClick={p.onCloseForm} aria-label={t('scm.remote.close')} title={t('scm.close')}>
         <Icon name="close" size={12} />
       </button>
       {p.repos.length === 0 && p.reposLoaded && !manual && (
         <span className="muted small scm-strip-note">
-          {p.serverName} listed no repositories you can push to. An administrator creates one, or paste the URL.
+          {tf('scm.remote.none', { server: p.serverName })}
         </span>
       )}
     </div>

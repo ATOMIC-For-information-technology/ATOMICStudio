@@ -1,11 +1,19 @@
 import type { GitChange, GitCommitInfo, GitRemote, GitSnapshot } from '../../../../shared/types'
+import type { Speaker } from '../../../../shared/speaker'
 
 /**
  * Pure event→view folding for the Source Control view, kept out of the components exactly
  * like `agent-panel/derive.ts`. Nothing here touches `window.studio` or the DOM, so the
  * staged/unstaged split, the windowed-list arithmetic and the selection rules — the parts most
  * likely to be subtly wrong — are all checked by `scripts/test-agent.cjs` without a window.
+ *
+ * Wording: the folds that produce a sentence take the reader's language as an optional last argument
+ * and answer in the English written here without one. That is also why nothing is imported at run
+ * time: the suite loads this file on its own. Nothing here decides anything by reading a sentence.
  */
+
+/** A sentence in the reader's language, or the English beside it when no language was given. */
+const say = (tr: Speaker | undefined, key: string, english: string): string => (tr ? tr.t(key) : english)
 
 export interface GitFileRow {
   file: string
@@ -171,7 +179,8 @@ export type ScmItem =
   | { kind: 'section'; key: string; id: ScmSectionId; title: string; count: number; collapsed: boolean; countExact: boolean }
   | { kind: 'row'; key: string; list: ScmList; row: GitFileRow }
   | { kind: 'commit'; key: string; commit: GitCommitInfo; open: boolean }
-  | { kind: 'commit-file'; key: string; text: string }
+  /** `text` is git's own `--stat` line, or a sentence while the files are still being read. */
+  | { kind: 'commit-file'; key: string; text: string; loading?: boolean }
   | { kind: 'more'; key: string; loading: boolean }
   | { kind: 'note'; key: string; text: string; tone: 'muted' | 'warn' }
 
@@ -195,7 +204,7 @@ export const rowKey = (list: ScmList, file: string): string => `${list}:${file}`
  * Every entry is exactly one row tall, which is what lets the windowed list address the whole
  * thing by index without measuring anything.
  */
-export function buildItems(view: GitView, collapsed: Record<ScmSectionId, boolean>, history: HistoryState): ScmItem[] {
+export function buildItems(view: GitView, collapsed: Record<ScmSectionId, boolean>, history: HistoryState, tr?: Speaker): ScmItem[] {
   const items: ScmItem[] = []
   const section = (id: ScmSectionId, title: string, count: number, countExact = true): void => {
     items.push({ kind: 'section', key: `section:${id}`, id, title, count, collapsed: collapsed[id], countExact })
@@ -205,38 +214,38 @@ export function buildItems(view: GitView, collapsed: Record<ScmSectionId, boolea
   }
 
   if (view.staged.length > 0) {
-    section('staged', 'Staged Changes', view.staged.length)
+    section('staged', say(tr, 'scm.list.staged', 'Staged Changes'), view.staged.length)
     if (!collapsed.staged) rows('staged', view.staged)
   }
 
-  section('unstaged', 'Changes', view.unstaged.length, !view.truncated)
+  section('unstaged', say(tr, 'scm.list.unstaged', 'Changes'), view.unstaged.length, !view.truncated)
   if (!collapsed.unstaged) {
     if (view.unstaged.length === 0) {
-      items.push({ kind: 'note', key: 'note:clean', text: view.clean ? 'No changes — everything is committed.' : 'Nothing unstaged.', tone: 'muted' })
+      items.push({ kind: 'note', key: 'note:clean', text: view.clean ? say(tr, 'scm.list.clean', 'No changes — everything is committed.') : say(tr, 'scm.list.nothingUnstaged', 'Nothing unstaged.'), tone: 'muted' })
     } else rows('unstaged', view.unstaged)
     if (view.truncated) {
-      items.push({ kind: 'note', key: 'note:truncated', text: 'git’s output was cut off — the list and counts are a floor, not a total.', tone: 'warn' })
+      items.push({ kind: 'note', key: 'note:truncated', text: say(tr, 'scm.list.truncated', 'git’s output was cut off — the list and counts are a floor, not a total.'), tone: 'warn' })
     }
   }
 
   if (view.conflicts.length > 0) {
-    section('conflicts', 'Merge Conflicts', view.conflicts.length)
+    section('conflicts', say(tr, 'scm.list.conflicts', 'Merge Conflicts'), view.conflicts.length)
     if (!collapsed.conflicts) rows('conflicts', view.conflicts.map((file) => ({ file, code: 'U', kind: 'conflicted' as const })))
   }
 
   // The count is EXACT only when the whole history has been read. With a page still to come, the
   // number is a floor, and the section marks it as one rather than claiming a repository has 50
   // commits because that is how many we happen to have fetched.
-  section('history', 'History', history.loaded ? history.commits.length : 0, history.loaded && history.nextSkip === null)
+  section('history', say(tr, 'scm.list.history', 'History'), history.loaded ? history.commits.length : 0, history.loaded && history.nextSkip === null)
   if (!collapsed.history) {
-    if (!history.loaded) items.push({ kind: 'note', key: 'note:history', text: history.loading ? 'Reading history…' : 'No history yet.', tone: 'muted' })
-    else if (history.commits.length === 0) items.push({ kind: 'note', key: 'note:history-empty', text: 'No commits yet.', tone: 'muted' })
+    if (!history.loaded) items.push({ kind: 'note', key: 'note:history', text: history.loading ? say(tr, 'scm.list.readingHistory', 'Reading history…') : say(tr, 'scm.list.noHistory', 'No history yet.'), tone: 'muted' })
+    else if (history.commits.length === 0) items.push({ kind: 'note', key: 'note:history-empty', text: say(tr, 'scm.list.noCommits', 'No commits yet.'), tone: 'muted' })
     for (const c of history.commits) {
       const open = history.openCommit === c.hash
       items.push({ kind: 'commit', key: `commit:${c.hash}`, commit: c, open })
       if (open) {
         const files = history.commitFiles[c.hash]
-        if (!files) items.push({ kind: 'commit-file', key: `cf:${c.hash}:…`, text: 'loading…' })
+        if (!files) items.push({ kind: 'commit-file', key: `cf:${c.hash}:…`, text: say(tr, 'scm.list.loadingFiles', 'loading…'), loading: true })
         else for (const f of files) items.push({ kind: 'commit-file', key: `cf:${c.hash}:${f}`, text: f })
       }
     }
@@ -414,13 +423,13 @@ export function splitRow(file: string): { name: string; dir: string } {
 }
 
 /** Why the Commit button is disabled, in words — or null when it is enabled. */
-export function commitBlocker(view: GitView, message: string, busy: boolean): string | null {
-  if (busy) return 'Working…'
-  if (!view.isRepo) return 'Not a git repository'
-  if (view.conflicts.length > 0) return `Resolve ${view.conflicts.length} conflict${view.conflicts.length === 1 ? '' : 's'} first`
-  if (view.rebasing) return 'A rebase is in progress — finish or abort it in the terminal'
-  if (view.staged.length === 0 && view.outsideStaged === 0) return 'Nothing staged — stage a file, or use Commit all'
-  if (!message.trim()) return 'Write a commit message first'
+export function commitBlocker(view: GitView, message: string, busy: boolean, tr?: Speaker): string | null {
+  if (busy) return say(tr, 'scm.blocker.working', 'Working…')
+  if (!view.isRepo) return say(tr, 'scm.blocker.notRepo', 'Not a git repository')
+  if (view.conflicts.length > 0) return tr ? tr.tn('scm.blocker.conflicts', view.conflicts.length) : `Resolve ${view.conflicts.length} conflict${view.conflicts.length === 1 ? '' : 's'} first`
+  if (view.rebasing) return say(tr, 'scm.blocker.rebasing', 'A rebase is in progress — finish or abort it in the terminal')
+  if (view.staged.length === 0 && view.outsideStaged === 0) return say(tr, 'scm.blocker.nothingStaged', 'Nothing staged — stage a file, or use Commit all')
+  if (!message.trim()) return say(tr, 'scm.blocker.noMessage', 'Write a commit message first')
   return null
 }
 
@@ -443,6 +452,9 @@ export interface RemoteView {
   host: string
 }
 
+/** The `host` of a repository that is a folder on this computer. An id: screens show it through `hostLabel`. */
+export const LOCAL_HOST = 'this machine'
+
 /** Pull the host out of any git URL shape: ssh://, https://, scp-style `git@host:path`, or a path. */
 export function remoteHost(url: string): string {
   const u = (url ?? '').trim()
@@ -451,7 +463,7 @@ export function remoteHost(url: string): string {
   if (scheme) return scheme[1]
   const scp = /^[^@\s]+@([^:\s]+):/.exec(u)
   if (scp) return scp[1]
-  return u.startsWith('/') || u.startsWith('file:') ? 'this machine' : ''
+  return u.startsWith('/') || u.startsWith('file:') ? LOCAL_HOST : ''
 }
 
 export function deriveRemote(remotes: GitRemote[], upstream?: string): RemoteView {

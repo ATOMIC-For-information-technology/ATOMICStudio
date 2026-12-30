@@ -1,6 +1,11 @@
 // Configure Monaco to run fully offline inside Electron — no CDN. We bundle the
 // editor locally and wire its web workers through bundler-standard worker URLs, then
 // point @monaco-editor/react at this local instance. Imported once from main.tsx.
+//
+// Built app (file://): the bundler resolves these worker URLs against `location.origin`, which on
+// file:// is the root of the disk. scripts/copy-next-renderer.cjs rewrites the exported files so the
+// workers load from the app's own folder (issue #15) — keep the `new Worker(new URL(…))` form below,
+// that rewrite and its headless check in scripts/test-agent.cjs depend on it.
 import * as monaco from 'monaco-editor'
 import { loader } from '@monaco-editor/react'
 import { registerMonacoLoad } from './theme'

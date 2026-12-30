@@ -45,7 +45,7 @@ export function parseUnifiedDiff(text: string, maxLines = 4000): ParsedDiff {
     if (l.startsWith('\\')) {
       // "\ No newline at end of file" applies to the line above. It arrives AFTER the hunk's
       // counted lines are spent, so it must be recognised in either state and never counted.
-      if (out.lines.length) out.lines.push({ kind: 'fold', text: '(no newline at end of file)' })
+      if (out.lines.length) out.lines.push({ kind: 'fold', text: '(no newline at end of file)', said: [{ code: '@scm.diff.noNewline' }] })
       continue
     }
     if (!inHunk()) {

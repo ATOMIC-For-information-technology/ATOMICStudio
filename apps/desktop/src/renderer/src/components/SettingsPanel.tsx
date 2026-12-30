@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { key } from '../keys'
-import type { GitServer, ModelCatalog, PreflightResult, ProviderInfo } from '../../../shared/types'
+import { useTranslation } from '../i18n'
+import { speak, type Said, type Translator } from '../../../shared/say'
+import type { GitServer, ModelCatalog, ModelCatalogEntry, PreflightResult, ProviderInfo } from '../../../shared/types'
 import { ExtensionsView } from './extensions'
 import { ReadinessWizard, type ReadinessStepView } from './ReadinessWizard'
 import { CompanySignIn } from './CompanySignIn'
@@ -47,7 +49,26 @@ interface Props {
 
 export type SettingsTab = 'mode' | 'ai' | 'keys' | 'company' | 'git' | 'editor' | 'extensions' | 'about'
 
-/** Extra credentials that are not model providers but live in the same keychain. */
+/**
+ * An extra credential that is not a model provider but lives in the same keychain. `hint` names its
+ * wording under `settings.keys.hint`, looked up when the row is drawn.
+ */
+interface ExtraKey {
+  id: string
+  label: string
+  hint: 'github' | 'atomicCloud' | 'media'
+}
+
+const extraKeyHint = (k: ExtraKey, tr: Translator): string => tr.tf(`settings.keys.hint.${k.hint}`, { name: tr.ltr(k.label) })
+
+/** A provider's name in the chosen language. Most are brand names and stay exactly as main sent them. */
+export const providerLabel = (p: ProviderInfo, tr: Translator): string => {
+  if (tr.locale === 'en') return p.label
+  const k = `settings.providers.${p.id}`
+  const said = tr.t(k)
+  return said === k ? tr.ltr(p.label) : said
+}
+
 /**
  * Image/video services that are NOT also chat providers, derived from the media registry rather than
  * hand-listed here — otherwise adding a provider to `shared/media.ts` would give the Create panel an
@@ -55,13 +76,13 @@ export type SettingsTab = 'mode' | 'ai' | 'keys' | 'company' | 'git' | 'editor' 
  * are deliberately excluded: they already have a row above, and a second box for the same key is how
  * people end up with one service configured twice and neither of them right.
  */
-const MEDIA_ONLY_KEYS: { id: string; label: string; hint: string }[] = MEDIA_PROVIDERS.filter(
+const MEDIA_ONLY_KEYS: ExtraKey[] = MEDIA_PROVIDERS.filter(
   (p) => !p.sharesChatKey && p.id !== 'mock-media'
-).map((p) => ({ id: p.id, label: p.label, hint: `API key for image/video generation — billed to your own ${p.label} account` }))
+).map((p) => ({ id: p.id, label: p.label, hint: 'media' }))
 
-const EXTRA_KEYS: { id: string; label: string; hint: string }[] = [
-  { id: 'github', label: 'GitHub', hint: 'personal access token (repo scope) — only for the GitHub forge; a self-hosted ATOMIC server uses your SSH key instead' },
-  { id: 'atomic-cloud', label: 'ATOMIC Cloud', hint: 'workspace access key from your subscription' },
+const EXTRA_KEYS: ExtraKey[] = [
+  { id: 'github', label: 'GitHub', hint: 'github' },
+  { id: 'atomic-cloud', label: 'ATOMIC Cloud', hint: 'atomicCloud' },
   ...MEDIA_ONLY_KEYS
 ]
 
@@ -94,6 +115,7 @@ export function SettingsPanel({
   initialTab,
   onMsg
 }: Props): React.JSX.Element {
+  const { t, tf, tr, codeDir } = useTranslation()
   const surface = modeSurface(mode)
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'ai')
   const [cap, setCap] = useState<string>(() => localStorage.getItem('studio.spendCapK') || '')
@@ -147,7 +169,8 @@ export function SettingsPanel({
   }
   const saveServer = async (): Promise<void> => {
     const r = await window.studio.gitServerSave(gs)
-    onMsg(r.ok ? 'ok' : 'err', r.ok ? 'Git server saved.' : r.error ?? 'Could not save.')
+    if (r.ok) onMsg('ok', t('settings.git.saved'))
+    else onMsg('err', r.error ? speak(tr, r.said, r.error) : t('settings.git.notSaved'))
   }
   const createGsKey = async (): Promise<void> => {
     const k = await window.studio.gitServerKey()
@@ -159,7 +182,7 @@ export function SettingsPanel({
   // Air-gapped local model catalog — loaded only when the local provider is picked.
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null)
   const [starting, setStarting] = useState(false)
-  const [startErr, setStartErr] = useState('')
+  const [startFailed, setStartFailed] = useState(false)
   // Every model actually present on this machine, curated or not — feeds the override field's
   // suggestion list so the user doesn't have to remember exact names.
   const installedModelNames = catalog
@@ -181,7 +204,7 @@ export function SettingsPanel({
   // OpenCode Zen's live model catalog — same shape of effect as the Ollama one above, just fetched
   // over HTTPS instead of shelled out to a CLI. `opencodeRetryToken` lets the Retry button re-run it.
   const [opencodeModels, setOpencodeModels] = useState<{ id: string; free: boolean }[] | null>(null)
-  const [opencodeErr, setOpencodeErr] = useState<string | undefined>(undefined)
+  const [opencodeErr, setOpencodeErr] = useState<{ error: string; said?: Said[] } | undefined>(undefined)
   const [opencodeChecking, setOpencodeChecking] = useState(false)
   const [opencodeRetryToken, setOpencodeRetryToken] = useState(0)
   // Whether the "Other… (type a model id)" option is active — set automatically the first time the
@@ -202,7 +225,7 @@ export function SettingsPanel({
       if (cancelled) return
       setOpencodeChecking(false)
       if (res.ok) setOpencodeModels(res.models)
-      else setOpencodeErr(res.error)
+      else setOpencodeErr({ error: res.error, said: res.said })
     })
     return () => {
       cancelled = true
@@ -219,15 +242,16 @@ export function SettingsPanel({
       ? [
           {
             id: 'reach-zen',
-            label: 'Reach OpenCode Zen',
+            label: t('settings.ai.reachZen'),
             state: opencodeChecking ? 'checking' : opencodeErr ? 'failed' : 'ready',
-            error: opencodeErr
+            error: opencodeErr && speak(tr, opencodeErr.said, opencodeErr.error)
           }
         ]
       : []
   // Live `ollama pull` progress: track the term id per model and show the latest line.
   const [pullIds, setPullIds] = useState<Record<string, number>>({})
-  const [pullLine, setPullLine] = useState<Record<string, string>>({})
+  // Our own two endings are kept as facts and worded when drawn; anything else is Ollama's own line.
+  const [pullLine, setPullLine] = useState<Record<string, { end: 'installed' | 'cancelled' } | { text: string }>>({})
   // A ref mirror of the active pull ids, so the mount-stable termLine listener can match
   // synchronously: the id is live the instant modelPull returns (no await-window gap) and
   // there's no unsubscribe/resubscribe race dropping lines when a pull starts.
@@ -266,15 +290,21 @@ export function SettingsPanel({
         })
         const ok = /^exit 0\b/.test(text)
         const cancelled = cancelledRef.current.delete(name) // true if we killed it
-        setPullLine((p) => ({ ...p, [name]: ok ? 'installed' : cancelled ? 'cancelled' : text }))
+        setPullLine((p) => ({ ...p, [name]: ok ? { end: 'installed' } : cancelled ? { end: 'cancelled' } : { text } }))
         // Flip the row to installed — but only if the local catalog is still on screen (the
         // user may have switched provider mid-pull; don't resurrect it under another provider).
         if (ok && providerIdRef.current === 'ollama') void window.studio.modelCatalog().then((c) => c && setCatalog(c))
       } else {
-        setPullLine((p) => ({ ...p, [name]: text }))
+        setPullLine((p) => ({ ...p, [name]: { text } }))
       }
     })
   }, [])
+
+  const pullText = (name: string): string => {
+    const line = pullLine[name]
+    if (!line) return ''
+    return 'end' in line ? t(`settings.local.${line.end}`) : tr.ltr(line.text)
+  }
 
   const allKeyIds = [...providers.filter((p) => p.needsKey).map((p) => p.id), ...EXTRA_KEYS.map((k) => k.id)]
 
@@ -297,39 +327,41 @@ export function SettingsPanel({
       // pretending otherwise is what makes a user paste the same key over and over.
       const res = await window.studio.setApiKey(id, v)
       if (!res?.ok) {
-        onMsg('err', res?.error ?? 'Studio could not save that key.')
+        onMsg('err', res?.error ? speak(tr, res.said, res.error) : tr.t('settings.keys.notSaved'))
         return
       }
       setKeyDrafts((d) => ({ ...d, [id]: '' }))
       setKeyStates((s) => ({ ...s, [id]: true }))
     },
-    [keyDrafts, onMsg]
+    [keyDrafts, onMsg, tr]
   )
+
+  const useCaseOf = (m: ModelCatalogEntry): string => speak(tr, m.saidUseCase, m.useCase)
 
   const prefs = editorPrefs
   const setPref = (patch: Partial<EditorPrefs>): void => onEditorPrefsChange({ ...prefs, ...patch })
 
   return (
-    <div className="settings">
-      <div className="settings-title">Settings</div>
+    <div className="settings" dir={codeDir ? 'rtl' : undefined}>
+      <div className="settings-title">{t('settings.title')}</div>
       <div className="seg seg-sm settings-tabs">
         {(
           [
-            ['mode', 'Mode'],
-            ['ai', 'AI'],
-            ['keys', 'API Keys'],
+            ['mode', t('settings.tabs.mode')],
+            ['ai', t('settings.tabs.ai')],
+            ['keys', t('settings.tabs.keys')],
             // Only on a seat whose company configured an identity provider. A standalone install
             // has no roles and nothing to sign in to, so the tab does not exist rather than
             // opening an empty panel — the same no-dead-controls rule Builder Mode obeys.
-            ...(identityRequired ? ([['company', 'Company']] as [SettingsTab, string][]) : []),
+            ...(identityRequired ? ([['company', t('settings.tabs.company')]] as [SettingsTab, string][]) : []),
             // Git server config configures something Builder Mode's window never shows — no file
             // tree, no terminal, no git — same `surface.git` gate as the Source Control sidebar.
-            ...(surface.git ? ([['git', 'Git server']] as [SettingsTab, string][]) : []),
+            ...(surface.git ? ([['git', t('settings.tabs.git')]] as [SettingsTab, string][]) : []),
             // The editor preferences and the extension toggles are both code surfaces: in Builder
             // Mode they would configure something the window doesn't show.
-            ...(surface.code ? ([['editor', 'Editor']] as [SettingsTab, string][]) : []),
-            ...(surface.extensions ? ([['extensions', 'Extensions']] as [SettingsTab, string][]) : []),
-            ['about', 'About']
+            ...(surface.code ? ([['editor', t('settings.tabs.editor')]] as [SettingsTab, string][]) : []),
+            ...(surface.extensions ? ([['extensions', t('settings.tabs.extensions')]] as [SettingsTab, string][]) : []),
+            ['about', t('settings.tabs.about')]
           ] as [SettingsTab, string][]
         ).map(([id, label]) => (
           <button key={id} className={`seg-btn ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>
@@ -341,11 +373,10 @@ export function SettingsPanel({
       {tab === 'mode' && (
         <div className="settings-section mode-settings">
           <p className="muted small">
-            Two ways to use Studio, same engine underneath. Everything you build is saved, undoable and
-            recoverable in both — only what is on screen changes.
+            {t('settings.mode.intro')}
           </p>
           {(['builder', 'developer'] as StudioMode[]).map((m) => {
-            const d = describeMode(m)
+            const d = describeMode(m, tr)
             const active = mode === m
             return (
               <button
@@ -357,7 +388,7 @@ export function SettingsPanel({
               >
                 <div className="mode-card-head">
                   <b>{d.title}</b>
-                  {active && <span className="ws-badge">Current</span>}
+                  {active && <span className="ws-badge">{t('settings.mode.current')}</span>}
                 </div>
                 <div className="muted small">{d.tagline}</div>
                 <ul className="mode-card-list">
@@ -374,20 +405,20 @@ export function SettingsPanel({
       {tab === 'ai' && (
         <div className="settings-section">
           <label className="settings-field">
-            AI model
+            {t('settings.ai.model')}
             <select className="text-input" value={providerId} onChange={(e) => onProviderChange(e.target.value)}>
               {providers.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.label}
+                  {providerLabel(p, tr)}
                 </option>
               ))}
             </select>
           </label>
           <label className="settings-field">
-            Model override
+            {t('settings.ai.override')}
             {providerId === 'opencode' ? (
               <>
-                <ReadinessWizard steps={opencodeSteps} onRetry={() => setOpencodeRetryToken((t) => t + 1)} />
+                <ReadinessWizard steps={opencodeSteps} onRetry={() => setOpencodeRetryToken((n) => n + 1)} />
                 {opencodeModels && !opencodeCustom && (
                   <select
                     className="text-input"
@@ -400,8 +431,8 @@ export function SettingsPanel({
                       onModelChange(e.target.value)
                     }}
                   >
-                    <option value="">Default ({provider?.defaultModel ?? 'big-pickle'})</option>
-                    <optgroup label="Free">
+                    <option value="">{tf('settings.ai.defaultOption', { model: tr.ltr(provider?.defaultModel ?? 'big-pickle') })}</option>
+                    <optgroup label={t('settings.ai.free')}>
                       {opencodeModels
                         .filter((m) => m.free)
                         .map((m) => (
@@ -410,7 +441,7 @@ export function SettingsPanel({
                           </option>
                         ))}
                     </optgroup>
-                    <optgroup label="Paid — needs a key">
+                    <optgroup label={t('settings.ai.paid')}>
                       {opencodeModels
                         .filter((m) => !m.free)
                         .map((m) => (
@@ -419,7 +450,7 @@ export function SettingsPanel({
                           </option>
                         ))}
                     </optgroup>
-                    <option value="__custom__">Other… (type a model id)</option>
+                    <option value="__custom__">{t('settings.ai.otherModel')}</option>
                   </select>
                 )}
                 {opencodeModels && opencodeCustom && (
@@ -427,7 +458,8 @@ export function SettingsPanel({
                     <input
                       className="text-input"
                       type="text"
-                      placeholder={`default: ${provider?.defaultModel ?? '—'}`}
+                      dir={model ? codeDir : undefined}
+                      placeholder={tf('settings.ai.defaultHint', { model: tr.ltr(provider?.defaultModel ?? '—') })}
                       value={model}
                       onChange={(e) => onModelChange(e.target.value)}
                       autoFocus
@@ -440,7 +472,7 @@ export function SettingsPanel({
                         onModelChange('')
                       }}
                     >
-                      Back to list
+                      {t('settings.ai.backToList')}
                     </button>
                   </div>
                 )}
@@ -453,7 +485,8 @@ export function SettingsPanel({
                   className="text-input"
                   type="text"
                   list={installedModelNames.length ? 'installed-models' : undefined}
-                  placeholder={`default: ${provider?.defaultModel ?? '—'}`}
+                  dir={model ? codeDir : undefined}
+                  placeholder={tf('settings.ai.defaultHint', { model: tr.ltr(provider?.defaultModel ?? '—') })}
                   value={model}
                   onChange={(e) => onModelChange(e.target.value)}
                 />
@@ -472,23 +505,23 @@ export function SettingsPanel({
               <input
                 className="text-input"
                 type="password"
-                placeholder={`${provider.label} API key`}
+                placeholder={tf('settings.ai.keyPlaceholder', { provider: providerLabel(provider, tr) })}
                 value={keyInput}
                 onChange={(e) => onKeyInputChange(e.target.value)}
               />
               <button className="btn btn-primary btn-block" onClick={onSaveKey}>
-                Save key
+                {t('settings.ai.saveKey')}
               </button>
             </div>
           )}
-          {provider?.needsKey && hasKey && <p className="muted small"><Icon name="check" size={11} /> Key saved — manage all keys in the API Keys tab.</p>}
-          {!provider?.needsKey && <p className="muted small">Local model — no key needed, and nothing leaves this machine.</p>}
+          {provider?.needsKey && hasKey && <p className="muted small"><Icon name="check" size={11} /> {t('settings.ai.keySaved')}</p>}
+          {!provider?.needsKey && <p className="muted small">{t('settings.ai.local')}</p>}
           {catalog && catalog.state !== 'ready' && (
             <div className={`ollama-gate ${catalog.state === 'stopped' ? 'warn-box' : 'ext-marketplace-soon'}`}>
               {catalog.state === 'stopped' ? (
                 <>
-                  <div className="dp-headline">Ollama is installed but not running.</div>
-                  <p className="muted small">On-device models need its server up. Studio can start it for you.</p>
+                  <div className="dp-headline">{t('settings.local.stopped')}</div>
+                  <p className="muted small">{t('settings.local.stoppedNote')}</p>
                   <button
                     className="btn btn-sm btn-primary"
                     disabled={starting}
@@ -499,22 +532,21 @@ export function SettingsPanel({
                       // Re-read rather than assume: startOllama reports the state it actually
                       // reached, and the catalog is the thing the rest of this panel renders from.
                       if (state === 'ready') void window.studio.modelCatalog().then((c) => c && setCatalog(c))
-                      else setStartErr('Ollama did not come up. Try running "ollama serve" in the Terminal tab.')
+                      else setStartFailed(true)
                     }}
                   >
-                    {starting ? 'Starting…' : 'Start Ollama'}
+                    {starting ? t('settings.local.starting') : t('settings.local.start')}
                   </button>
-                  {startErr && <p className="muted small">{startErr}</p>}
+                  {startFailed && <p className="muted small">{t('settings.local.didNotStart')}</p>}
                 </>
               ) : (
                 <>
-                  <div className="dp-headline">Ollama isn't installed yet.</div>
+                  <div className="dp-headline">{t('settings.local.missing')}</div>
                   <p className="muted small">
-                    It's the free program that runs AI models on your own machine — Studio never installs it for
-                    you. Paste this in a terminal, then reopen this tab:
+                    {t('settings.local.missingNote')}
                   </p>
                   <div className="git-row">
-                    <code className="run-cmd" title={catalog.install.command}>{catalog.install.command}</code>
+                    <code className="run-cmd" dir={codeDir} title={catalog.install.command}>{catalog.install.command}</code>
                     <button
                       className="btn btn-sm"
                       onClick={() => {
@@ -522,10 +554,10 @@ export function SettingsPanel({
                         if (c) void c.writeText(catalog.install.command).catch(() => {})
                       }}
                     >
-                      Copy
+                      {t('settings.copy')}
                     </button>
                     <button className="btn btn-sm" onClick={() => void window.studio.openExternal(catalog.install.url)}>
-                      Download page
+                      {t('settings.local.downloadPage')}
                     </button>
                   </div>
                 </>
@@ -535,29 +567,29 @@ export function SettingsPanel({
           {catalog && (
             <div className="model-catalog">
               <div className="settings-subhead">
-                On-device models
-                <span className="muted small"> · this machine has {catalog.totalMemoryGb} GB RAM</span>
+                {t('settings.local.heading')}
+                <span className="muted small">{tf('settings.local.ram', { n: catalog.totalMemoryGb })}</span>
               </div>
               {catalog.models.map((m) => (
                 <div key={m.name} className="debt-row">
-                  <span className={`ws-badge ${m.installed ? 'ws-badge-server' : ''}`}>{m.installed ? <><Icon name="check" size={10} /> installed</> : m.size}</span>
-                  <span className="debt-detail" title={m.useCase}>
-                    <b>{m.name}</b> <span className="muted small">— {m.useCase}</span>
+                  <span className={`ws-badge ${m.installed ? 'ws-badge-server' : ''}`}>{m.installed ? <><Icon name="check" size={10} /> {t('settings.local.installed')}</> : tr.ltr(m.size)}</span>
+                  <span className="debt-detail" title={useCaseOf(m)}>
+                    <b>{tr.ltr(m.name)}</b> <span className="muted small">— {useCaseOf(m)}</span>
                     {/* Advisory, never a block: the machine is the user's to judge, and a model
                         that's tight on RAM still runs, just slowly. */}
                     {!m.fitsMemory && (
-                      <span className="ws-badge badge-warn model-tight" title={`Wants about ${m.needsGb} GB; this machine has ${catalog.totalMemoryGb} GB`}>
-                        <Icon name="alert" size={10} /> tight on RAM
+                      <span className="ws-badge badge-warn model-tight" title={tf('settings.local.tightTitle', { needs: m.needsGb, has: catalog.totalMemoryGb })}>
+                        <Icon name="alert" size={10} /> {t('settings.local.tight')}
                       </span>
                     )}
                   </span>
                   {!m.installed && (
                     <>
-                      {pullLine[m.name] && <span className="muted small pull-progress">{pullLine[m.name]}</span>}
+                      {pullText(m.name) && <span className="muted small pull-progress">{pullText(m.name)}</span>}
                       <button
                         className="btn btn-sm btn-primary"
                         disabled={!!pullIds[m.name] || !catalog.available}
-                        title={catalog.available ? 'Download this model now' : 'Ollama not detected'}
+                        title={catalog.available ? t('settings.local.pullTitle') : t('settings.local.notDetected')}
                         onClick={async () => {
                           cancelledRef.current.delete(m.name) // clear any stale flag from a prior cancel race
                           const res = await window.studio.modelPull(m.name)
@@ -567,12 +599,12 @@ export function SettingsPanel({
                           }
                         }}
                       >
-                        {pullIds[m.name] ? 'Pulling…' : 'Pull'}
+                        {pullIds[m.name] ? t('settings.local.pulling') : t('settings.local.pull')}
                       </button>
                       {pullIds[m.name] != null && (
                         <button
                           className="btn btn-sm"
-                          title="Stop this download"
+                          title={t('settings.local.stopTitle')}
                           onClick={() => {
                             const id = pullIds[m.name]
                             if (id == null) return
@@ -580,7 +612,7 @@ export function SettingsPanel({
                             void window.studio.termKill(id) // SIGKILLs the pull; the system line un-sticks the button
                           }}
                         >
-                          Cancel
+                          {t('settings.cancel')}
                         </button>
                       )}
                       <button
@@ -591,7 +623,7 @@ export function SettingsPanel({
                           if (c) void c.writeText(m.pullCommand).catch(() => {}) // guard: unfocused/insecure context
                         }}
                       >
-                        Copy pull
+                        {t('settings.local.copyPull')}
                       </button>
                     </>
                   )}
@@ -602,13 +634,13 @@ export function SettingsPanel({
                   models Studio could run. */}
               {catalog.others.length > 0 && (
                 <>
-                  <div className="settings-subhead">Also installed on this machine</div>
+                  <div className="settings-subhead">{t('settings.local.also')}</div>
                   {catalog.others.map((m) => (
                     <div key={m.name} className="debt-row">
-                      <span className="ws-badge ws-badge-server"><Icon name="check" size={10} /> installed</span>
-                      <span className="debt-detail"><b>{m.name}</b></span>
-                      <button className="btn btn-sm" title="Use this model" onClick={() => onModelChange(m.name)}>
-                        Use
+                      <span className="ws-badge ws-badge-server"><Icon name="check" size={10} /> {t('settings.local.installed')}</span>
+                      <span className="debt-detail"><b>{tr.ltr(m.name)}</b></span>
+                      <button className="btn btn-sm" title={t('settings.local.useTitle')} onClick={() => onModelChange(m.name)}>
+                        {t('settings.local.use')}
                       </button>
                     </div>
                   ))}
@@ -618,40 +650,39 @@ export function SettingsPanel({
           )}
           <label className="settings-toggle">
             <input type="checkbox" checked={autocompleteOn} onChange={(e) => onAutocompleteChange(e.target.checked)} />
-            Autocomplete while typing (press Tab to accept)
+            {t('settings.ai.autocomplete')}
           </label>
           <label className="settings-field">
-            AI budget cap (thousands of tokens per session — blank = no cap)
+            {t('settings.ai.cap')}
             <input
               className="text-input settings-num"
               data-testid="cap-tokens"
               type="number"
               min={0}
-              placeholder="e.g. 500"
+              placeholder={tf('settings.ai.example', { n: 500 })}
               value={cap}
               onChange={(e) => setCap(e.target.value)}
             />
           </label>
-          <p className="muted small">Zero-Surprise Billing: the AI pauses at your cap instead of running past it. On ATOMIC Cloud everything is $9/mo flat — the AI's own retries never cost extra.</p>
+          <p className="muted small">{t('settings.ai.capNote')}</p>
           {/* Images and video bill per FILE, in dollars, on the user's own provider account — so they
               get their own ceiling rather than being folded into a token count that would mean
               nothing to anyone. The refusal messages in media.ts point here by name. */}
           <label className="settings-field">
-            Image &amp; video budget (US$ per session — blank = no cap)
+            {t('settings.ai.mediaCap')}
             <input
               className="text-input settings-num"
               data-testid="cap-media-usd"
               type="number"
               min={0}
               step="0.5"
-              placeholder="e.g. 5"
+              placeholder={tf('settings.ai.example', { n: 5 })}
               value={mediaCap}
               onChange={(e) => setMediaCap(e.target.value)}
             />
           </label>
           <p className="muted small">
-            Photos and video are generated on your own OpenAI / Google / Replicate / fal.ai / Stability account and billed there —
-            ATOMIC Studio adds nothing to the price. Add those keys under “API keys”.
+            {t('settings.ai.mediaNote')}
           </p>
         </div>
       )}
@@ -659,42 +690,42 @@ export function SettingsPanel({
       {tab === 'keys' && (
         <div className="settings-section">
           <p className="muted small">
-            All keys are stored encrypted in your Mac's keychain — never in files, never synced.
+            {t('settings.keys.intro')}
           </p>
           {providers
             .filter((p) => p.needsKey)
             .map((p) => (
               <div key={p.id} className="key-row">
                 <span className="key-label">
-                  {p.label} {keyStates[p.id] && <b className="key-ok"><Icon name="check" size={11} /></b>}
+                  {providerLabel(p, tr)} {keyStates[p.id] && <b className="key-ok"><Icon name="check" size={11} /></b>}
                 </span>
                 <input
                   className="text-input"
                   type="password"
-                  placeholder={keyStates[p.id] ? 'saved — paste to replace' : 'API key'}
+                  placeholder={keyStates[p.id] ? t('settings.keys.replace') : t('settings.keys.placeholder')}
                   value={keyDrafts[p.id] ?? ''}
                   onChange={(e) => setKeyDrafts((d) => ({ ...d, [p.id]: e.target.value }))}
                 />
                 <button className="btn btn-sm" onClick={() => void saveKeyFor(p.id)} disabled={!(keyDrafts[p.id] ?? '').trim()}>
-                  Save
+                  {t('settings.save')}
                 </button>
               </div>
             ))}
-          <div className="settings-subhead">Services</div>
+          <div className="settings-subhead">{t('settings.keys.services')}</div>
           {EXTRA_KEYS.map((k) => (
-            <div key={k.id} className="key-row" title={k.hint}>
+            <div key={k.id} className="key-row" title={extraKeyHint(k, tr)}>
               <span className="key-label">
                 {k.label} {keyStates[k.id] && <b className="key-ok"><Icon name="check" size={11} /></b>}
               </span>
               <input
                 className="text-input"
                 type="password"
-                placeholder={keyStates[k.id] ? 'saved — paste to replace' : k.hint}
+                placeholder={keyStates[k.id] ? t('settings.keys.replace') : extraKeyHint(k, tr)}
                 value={keyDrafts[k.id] ?? ''}
                 onChange={(e) => setKeyDrafts((d) => ({ ...d, [k.id]: e.target.value }))}
               />
               <button className="btn btn-sm" onClick={() => void saveKeyFor(k.id)} disabled={!(keyDrafts[k.id] ?? '').trim()}>
-                Save
+                {t('settings.save')}
               </button>
             </div>
           ))}
@@ -706,15 +737,15 @@ export function SettingsPanel({
       {tab === 'git' && (
         <div className="settings-section">
           <p className="muted small">
-            Where <strong>Publish this folder</strong> puts new repositories. Your SSH key is the only
-            credential — Studio never reads or sends it.
+            {t('settings.git.introBefore')}<strong>{t('settings.git.introName')}</strong>{t('settings.git.introAfter')}
           </p>
-          {gsManaged && <p className="muted small">Your organisation manages this setting.</p>}
+          {gsManaged && <p className="muted small">{t('settings.git.managed')}</p>}
           <label className="settings-row">
-            <span>Server address</span>
+            <span>{t('settings.git.host')}</span>
             <input
               data-test="git-server-host"
               className="text-input"
+              dir={codeDir}
               disabled={gsManaged}
               value={gs.host}
               onChange={(e) => setGs({ ...gs, host: e.target.value })}
@@ -722,10 +753,11 @@ export function SettingsPanel({
             />
           </label>
           <label className="settings-row">
-            <span>SSH user</span>
+            <span>{t('settings.git.user')}</span>
             <input
               data-test="git-server-user"
               className="text-input"
+              dir={codeDir}
               disabled={gsManaged}
               value={gs.sshUser}
               onChange={(e) => setGs({ ...gs, sshUser: e.target.value })}
@@ -733,10 +765,11 @@ export function SettingsPanel({
             />
           </label>
           <label className="settings-row">
-            <span>Repository folder</span>
+            <span>{t('settings.git.root')}</span>
             <input
               data-test="git-server-root"
               className="text-input"
+              dir={codeDir}
               disabled={gsManaged}
               value={gs.root}
               onChange={(e) => setGs({ ...gs, root: e.target.value })}
@@ -744,10 +777,11 @@ export function SettingsPanel({
             />
           </label>
           <label className="settings-row">
-            <span>Port</span>
+            <span>{t('settings.git.port')}</span>
             <input
               data-test="git-server-port"
               className="text-input"
+              dir={codeDir}
               disabled={gsManaged}
               value={String(gs.port ?? 22)}
               onChange={(e) => setGs({ ...gs, port: Number(e.target.value) || 22 })}
@@ -756,11 +790,11 @@ export function SettingsPanel({
 
           <div className="gs-actions">
             <button type="button" className="btn" onClick={() => void testServer()} disabled={!gs.host.trim() || testing}>
-              {testing ? 'Testing…' : 'Test connection'}
+              {testing ? t('settings.git.testing') : t('settings.git.test')}
             </button>
             {!gsManaged && (
               <button type="button" className="btn btn-primary" onClick={() => void saveServer()} disabled={!gs.host.trim()}>
-                Save
+                {t('settings.save')}
               </button>
             )}
           </div>
@@ -770,7 +804,7 @@ export function SettingsPanel({
               {pre.steps.map((s) => (
                 <li key={s.id} className={`gs-step ${s.ok ? 'ok' : 'bad'}`} data-ok={String(s.ok)}>
                   <Icon name={s.ok ? 'check' : 'close'} size={13} />
-                  <span>{s.detail}</span>
+                  <span>{speak(tr, s.said, s.detail)}</span>
                 </li>
               ))}
             </ul>
@@ -782,7 +816,7 @@ export function SettingsPanel({
       {tab === 'editor' && (
         <div className="settings-section">
           <label className="settings-field">
-            Font size
+            {t('settings.editor.fontSize')}
             <input
               className="text-input settings-num"
               type="number"
@@ -793,7 +827,7 @@ export function SettingsPanel({
             />
           </label>
           <label className="settings-field">
-            Tab size
+            {t('settings.editor.tabSize')}
             <input
               className="text-input settings-num"
               type="number"
@@ -805,11 +839,11 @@ export function SettingsPanel({
           </label>
           <label className="settings-toggle">
             <input type="checkbox" checked={prefs.wordWrap} onChange={(e) => setPref({ wordWrap: e.target.checked })} />
-            Wrap long lines
+            {t('settings.editor.wrap')}
           </label>
           <label className="settings-toggle">
             <input type="checkbox" checked={prefs.minimap} onChange={(e) => setPref({ minimap: e.target.checked })} />
-            Show code minimap
+            {t('settings.editor.minimap')}
           </label>
         </div>
       )}
@@ -830,13 +864,12 @@ export function SettingsPanel({
         <div className="settings-section">
           <p className="settings-about-title">ATOMIC Studio</p>
           <p className="muted small">
-            The AI IDE for non-coders — click-to-edit live previews, a diff-approved AI agent,
-            session-wide undo, and two-tier Workspaces (your server free · ATOMIC Cloud $9/mo flat).
+            {t('settings.about.blurb')}
           </p>
           <p className="muted small">
-            Shortcuts: {key('K')} edit selection · Tab accept suggestion · {key('S')} save · {key('P', { shift: true })} commands · {key('N')} new window
+            {tf('settings.about.shortcuts', { edit: key('K'), save: key('S'), commands: key('P', { shift: true }), window: key('N') })}
           </p>
-          <p className="muted small">© ATOMIC (atomic.limited)</p>
+          <p className="muted small">{tr.ltr('© ATOMIC (atomic.limited)')}</p>
         </div>
       )}
     </div>

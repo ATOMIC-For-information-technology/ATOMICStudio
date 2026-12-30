@@ -4,6 +4,7 @@ import { ReplayPanel } from '../ReplayPanel'
 import { InsightSection } from './insight-section'
 import { InsightEmpty } from './insight-empty-state'
 import type { MemoryData } from './types'
+import { useTranslation } from '../../i18n'
 
 interface Props {
   projectPath: string
@@ -32,34 +33,35 @@ interface Props {
  * History sits underneath because it is the record of what happened, not the knowledge itself.
  */
 export function InsightMemory(props: Props): React.JSX.Element {
+  const { t, tr, codeDir } = useTranslation()
   const ledger = props.data.ledger.data ?? []
   return (
     <div className="iv-memory">
       <MemoryPanel projectPath={props.projectPath} onMsg={props.onMsg} showFilter />
 
       <div className="iv-history">
-        <h3 className="iv-h">History</h3>
-        <p className="muted small">What has already happened to this project — as opposed to what it knows.</p>
+        <h3 className="iv-h">{t('insight.history.title')}</h3>
+        <p className="muted small">{t('insight.history.sub')}</p>
 
-        <InsightSection title="What the AI changed" info="Every file the agent wrote, with the reason it gave at the time." hint={ledger.length ? String(ledger.length) : undefined}>
+        <InsightSection title={t('insight.history.ai.title')} info={t('insight.history.ai.info')} hint={ledger.length ? String(ledger.length) : undefined}>
           {props.data.ledger.phase === 'error' ? (
-            <InsightEmpty icon="ban" title="Could not read the change ledger." detail={props.data.ledger.error} />
+            <InsightEmpty icon="ban" title={t('insight.history.ai.error')} detail={props.data.ledger.error} />
           ) : ledger.length === 0 ? (
-            <InsightEmpty title="The AI has not changed anything in this project yet." />
+            <InsightEmpty title={t('insight.history.ai.empty')} />
           ) : (
             <ul className="iv-list">
               {ledger.slice(0, 12).map((e, i) => (
                 <li key={i} className="iv-row">
-                  <span className="iv-sev ws-badge">{e.model}</span>
-                  <span className="iv-row-text debt-detail" title={`${e.file} — ${e.why}`}><b>{e.file}</b> — {e.why}</span>
-                  {props.canOpenFiles && <button type="button" className="btn btn-sm" onClick={() => props.onOpenFile(e.file)}>Open file</button>}
+                  <span className="iv-sev ws-badge" dir={codeDir}>{e.model}</span>
+                  <span className="iv-row-text debt-detail" title={`${e.file} — ${e.why}`}><b>{tr.ltr(e.file)}</b> — {codeDir ? <bdi>{e.why}</bdi> : e.why}</span>
+                  {props.canOpenFiles && <button type="button" className="btn btn-sm" onClick={() => props.onOpenFile(e.file)}>{t('insight.openFile')}</button>}
                 </li>
               ))}
             </ul>
           )}
         </InsightSection>
 
-        <InsightSection title="Development replay" info="The project's story as a timeline — edits, checkpoints and agent runs, with the ones that can be rolled back marked.">
+        <InsightSection title={t('insight.history.replay.title')} info={t('insight.history.replay.info')}>
           <ReplayPanel
             projectPath={props.projectPath}
             refreshKey={props.changeToken}

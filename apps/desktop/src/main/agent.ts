@@ -186,7 +186,7 @@ function scanEditSecrets(e: PendingEdit): StagedSecretGuard | null {
   const findings = scanLines(lines)
   if (!findings.length) return null
   const worst = findings.reduce((a, f) => (rank[f.severity] > rank[a.severity] ? f : a), findings[0])
-  return { count: findings.length, severity: worst.severity, message: worst.message }
+  return { count: findings.length, severity: worst.severity, message: worst.message, said: worst.said }
 }
 
 export function scanStagedSecrets(): Record<string, StagedSecretGuard> {

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CheckId, CodeMapData, InsightDest, Loaded, MemoryData, OverviewData, ReviewData } from './types'
 import { idle } from './types'
 import { coverageNote } from '../../../../shared/coverage'
+import { useTranslation } from '../../i18n'
 
 /**
  * Everything Insight loads, and the only place it is loaded.
@@ -66,6 +67,15 @@ const needs = (l: Loaded<unknown>): boolean => l.phase === 'not-run' || l.phase 
  */
 const needsFresh = (l: Loaded<unknown>, entered: boolean): boolean => needs(l) || (entered && l.stale === true)
 
+/**
+ * The caveats above are written when a result lands, but the reader can change the language long after
+ * that — so the words are chosen again here, from the same result, each time they are shown. Only a
+ * caveat that is already there is reworded; this never adds one.
+ */
+function reword<T>(l: Loaded<T>, words: (data: T) => string): Loaded<T> {
+  return l.caveat && l.data ? { ...l, caveat: words(l.data) || l.caveat } : l
+}
+
 export interface InsightData {
   overview: OverviewData
   review: ReviewData
@@ -88,6 +98,7 @@ export function useInsightData(projectPath: string | null, dest: InsightDest, ch
   const [codemap, setCodemap] = useState<CodeMapData>(emptyCodeMap)
   const [memory, setMemory] = useState<MemoryData>(emptyMemory)
   const [busy, setBusy] = useState(false)
+  const { tr } = useTranslation()
 
   /* The two halves of identity. A result is committed only if BOTH still match: the generation
      catches a refresh overtaking itself, the path catches a project switch. */
@@ -342,10 +353,37 @@ export function useInsightData(projectPath: string | null, dest: InsightDest, ch
     codemap.arch.at, codemap.drift.at, codemap.owners.at, memory.ledger.at
   ].filter((t): t is number => typeof t === 'number')
 
+  const spokenOverview = useMemo<OverviewData>(
+    () => ({
+      ...overview,
+      insight: reword(overview.insight, (v) => coverageNote(v.coverage, 'files', tr)),
+      safety: reword(overview.safety, () => tr.t('insight.caveat.gitFloor'))
+    }),
+    [overview, tr]
+  )
+  const spokenReview = useMemo<ReviewData>(
+    () => ({
+      ...review,
+      security: reword(review.security, (v) => coverageNote(v.coverage, 'files', tr)),
+      dependency: reword(review.dependency, () => tr.t('insight.caveat.dependency')),
+      runbook: reword(review.runbook, () => tr.t('insight.caveat.runbook')),
+      debt: reword(review.debt, (v) => coverageNote(v.coverage, 'files', tr))
+    }),
+    [review, tr]
+  )
+  const spokenCodemap = useMemo<CodeMapData>(
+    () => ({
+      ...codemap,
+      arch: reword(codemap.arch, () => tr.t('insight.caveat.arch')),
+      drift: reword(codemap.drift, () => tr.t('insight.caveat.drift'))
+    }),
+    [codemap, tr]
+  )
+
   return {
-    overview,
-    review,
-    codemap,
+    overview: spokenOverview,
+    review: spokenReview,
+    codemap: spokenCodemap,
     memory,
     lastAt: times.length ? Math.max(...times) : null,
     busy,

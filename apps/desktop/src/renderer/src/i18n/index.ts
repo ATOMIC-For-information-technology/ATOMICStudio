@@ -1,6 +1,7 @@
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { en, type TranslationSchema, type Locale, type Direction } from './locales/en'
 import { ar } from './locales/ar'
+import { makeTranslator, resolveTranslation, type Translator, type Vars } from './core'
 
 export * from './locales/en'
 export { ar } from './locales/ar'
@@ -36,47 +37,9 @@ export function getDirection(locale: Locale): Direction {
   return locale === 'ar' ? 'rtl' : 'ltr'
 }
 
-/** Safely traverse a dot-delimited path in a dictionary. */
-export function getNestedValue(obj: unknown, path: string): string | undefined {
-  if (!obj || typeof obj !== 'object') return undefined
-  const segments = path.split('.')
-  let curr: any = obj
-  for (const seg of segments) {
-    if (curr && typeof curr === 'object' && seg in curr) {
-      curr = curr[seg]
-    } else {
-      return undefined
-    }
-  }
-  return typeof curr === 'string' ? curr : undefined
-}
-
-/**
- * Pure translation resolver:
- * 1. Checks active dictionary.
- * 2. If missing, null, or empty string, falls back to English.
- * 3. If missing in English, returns the raw key path.
- */
-export function resolveTranslation(
-  locale: Locale,
-  key: string,
-  dictionaries: { en: unknown; ar: unknown } = { en, ar }
-): string {
-  const activeDict = dictionaries[locale]
-  const val = getNestedValue(activeDict, key)
-  if (typeof val === 'string' && val.trim().length > 0) {
-    return val
-  }
-
-  // Fallback to canonical English
-  const fallbackVal = getNestedValue(dictionaries.en, key)
-  if (typeof fallbackVal === 'string' && fallbackVal.trim().length > 0) {
-    return fallbackVal
-  }
-
-  // Safety fallback: return key name itself
-  return key
-}
+// The pure half (key lookup, {blanks}, plural forms) lives in core.ts so non-React code can use it.
+export { getNestedValue, resolveTranslation, format, pluralCategory, resolvePlural, makeTranslator, isolate } from './core'
+export type { Translator, Vars, PluralCategory, Dictionaries } from './core'
 
 function createDefaultStorage(): StorageAdapter {
   if (typeof window !== 'undefined' && window.localStorage) {
@@ -137,18 +100,43 @@ export function t(key: TranslationKey, locale: Locale = activeLocale): string {
   return resolveTranslation(locale, key, { en, ar })
 }
 
+/** A sentence with `{blanks}` filled in: `tf('agent.diff.proposed', { n: 3 })`. */
+export function tf(key: TranslationKey, vars: Vars, locale: Locale = activeLocale): string {
+  return makeTranslator(locale).tf(key, vars)
+}
+
+/** A counted sentence in the right plural form: `tn('count.files', 3)` → "3 files" / "3 ملفات". */
+export function tn(key: TranslationKey, n: number, vars?: Vars, locale: Locale = activeLocale): string {
+  return makeTranslator(locale).tn(key, n, vars)
+}
+
+/** The whole speaker for one language — what the pure view-model folds take as an argument. */
+export function translator(locale: Locale = activeLocale): Translator {
+  return makeTranslator(locale)
+}
+
 /** React hook for UI components to read translations and react to language changes. */
 export function useTranslation() {
-  const locale = useSyncExternalStore(
-    subscribeLocale,
-    getLocale,
-    () => DEFAULT_LOCALE
-  )
+  // The third argument is what React uses when a component is rendered to a string instead of into
+  // a window. The app never does that (it is client-only), but the headless check in
+  // scripts/test-i18n.mjs does — and it must see the language that was actually chosen, not English.
+  const locale = useSyncExternalStore(subscribeLocale, getLocale, getLocale)
+  // One stable object per language, so it can sit in a dependency list without re-running the memo.
+  const tr = useMemo(() => makeTranslator(locale), [locale])
 
   return {
-    t: (key: TranslationKey) => t(key, locale),
+    t: (key: TranslationKey) => tr.t(key),
+    tf: (key: TranslationKey, vars: Vars) => tr.tf(key, vars),
+    tn: (key: TranslationKey, n: number, vars?: Vars) => tr.tn(key, n, vars),
+    tr,
     locale,
     setLocale,
-    dir: getDirection(locale)
+    dir: getDirection(locale),
+    /**
+     * Put on an element that holds a path, a command or code: `dir={codeDir}`. It pins the element
+     * left-to-right on the Arabic screen and is `undefined` in English, so the English page is not
+     * changed by a single attribute.
+     */
+    codeDir: (locale === 'ar' ? 'ltr' : undefined) as 'ltr' | undefined
   }
 }
