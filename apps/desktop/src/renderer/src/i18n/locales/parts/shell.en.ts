@@ -92,6 +92,12 @@ export const shellEn = {
     branchTitle: 'Open Source Control'
   },
   tabs: {
+    newTab: 'New tab',
+    rename: 'Click to rename',
+    renameLabel: 'New name',
+    add: 'Open another project in a new tab',
+    addTitle: 'Open another project in a new tab',
+    projects: 'Open projects',
     openFiles: 'Open files',
     preview: 'Preview',
     unsaved: 'Unsaved',

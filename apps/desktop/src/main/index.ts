@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron'
+import { app, BrowserWindow, WebContentsView, ipcMain, dialog, shell } from 'electron'
+import * as projectTabs from './tabs'
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join, basename, resolve, sep } from 'node:path'
 import { ProcessManager } from './process-manager'
@@ -131,39 +132,12 @@ function createWindow(): BrowserWindow {
     ...(process.platform === 'darwin'
       ? {}
       : { titleBarOverlay: { color: titleBarOverlayColors().color, symbolColor: titleBarOverlayColors().symbolColor, height: 35 } }),
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      // Needed so the device frames can host the live preview via <webview>.
-      webviewTag: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false
-    }
+    webPreferences: studioPreferences()
   })
-
-  guardUnsavedOnClose(win) // Wave 21: never close a window over unsaved typing without asking
-
-  const pm = new ProcessManager()
-  // Capture now — win.webContents THROWS ("Object has been destroyed") if read
-  // inside the 'closed' handler.
-  const wcId = win.webContents.id
-  winStates.set(wcId, { pm, project: null, stopWatch: null, stopGitWatch: null })
-
-  // Forward THIS window's dev-server state + logs to THIS window only.
-  pm.on('state', (state) => !win.isDestroyed() && win.webContents.send(IPC.devServerState, state))
-  pm.on('log', (line) => !win.isDestroyed() && win.webContents.send(IPC.log, line))
-
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+  projectTabs.registerWindow(win)
+  attachStudio(win.webContents, win)
 
   win.on('closed', () => {
-    pm.stop()
-    winStates.get(wcId)?.stopWatch?.()
-    winStates.get(wcId)?.stopGitWatch?.()
-    winStates.delete(wcId)
     if (mainWindow === win) mainWindow = BrowserWindow.getAllWindows()[0] ?? null
   })
 
@@ -171,22 +145,64 @@ function createWindow(): BrowserWindow {
   return win
 }
 
+function studioPreferences(): Electron.WebPreferences {
+  return {
+    preload: join(__dirname, '../preload/index.js'),
+    // Needed so the device frames can host the live preview via <webview>.
+    webviewTag: true,
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: false
+  }
+}
+
+/** Everything one project needs around its page, whether that page is a window or a tab in one. */
+function attachStudio(wc: Electron.WebContents, win: BrowserWindow, tab = false): void {
+  guardUnsavedOnClose(wc, win) // Wave 21: never close over unsaved typing without asking
+
+  const pm = new ProcessManager()
+  const wcId = wc.id
+  winStates.set(wcId, { pm, project: null, stopWatch: null, stopGitWatch: null })
+
+  // Forward THIS project's dev-server state + logs to THIS page only.
+  pm.on('state', (state) => !wc.isDestroyed() && wc.send(IPC.devServerState, state))
+  pm.on('log', (line) => !wc.isDestroyed() && wc.send(IPC.log, line))
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void wc.loadURL(process.env.ELECTRON_RENDERER_URL + (tab ? '?tab=new' : ''))
+  } else {
+    void wc.loadFile(join(__dirname, '../renderer/index.html'), tab ? { query: { tab: 'new' } } : undefined)
+  }
+
+  wc.once('destroyed', () => {
+    pm.stop()
+    winStates.get(wcId)?.stopWatch?.()
+    winStates.get(wcId)?.stopGitWatch?.()
+    winStates.delete(wcId)
+    menuStates.delete(wcId)
+  })
+}
+
+/** Each page reports what its menu should offer; the menu bar shows the page that is in front. */
+type MenuState = Parameters<typeof setMenuState>[0]
+const menuStates = new Map<number, MenuState>()
+
 /**
  * Start watching a newly-opened project for changes made outside the app (Finder, a terminal command,
  * `npm install`, another editor). Stops any previous watcher first — a project switch must never leave
  * the OLD project's watcher running and pushing stale events into a window that moved on.
  */
-function startWatching(win: BrowserWindow, st: WinState, root: string): void {
+function startWatching(wc: Electron.WebContents, st: WinState, root: string): void {
   st.stopWatch?.()
   st.stopGitWatch?.()
   st.stopGitWatch = null
   const gitChanged = (): void => {
-    if (!win.isDestroyed()) win.webContents.send(IPC.gitChanged)
+    if (!wc.isDestroyed()) wc.send(IPC.gitChanged)
   }
   st.stopWatch = watchProject(
     root,
     (paths) => {
-      if (!win.isDestroyed()) win.webContents.send(IPC.fsChanged, paths)
+      if (!wc.isDestroyed()) wc.send(IPC.fsChanged, paths)
     },
     gitChanged
   )
@@ -197,11 +213,9 @@ function startWatching(win: BrowserWindow, st: WinState, root: string): void {
   if (loc && !loc.gitDir.startsWith(resolve(root) + sep)) st.stopGitWatch = watchGitDir(loc.gitDir, gitChanged)
 }
 
-/** App-wide pushes (agent events) go to every open window. */
+/** App-wide pushes (agent events) go to every open window and tab. */
 function broadcast(channel: string, payload: unknown): void {
-  for (const w of BrowserWindow.getAllWindows()) {
-    if (!w.isDestroyed()) w.webContents.send(channel, payload)
-  }
+  for (const wc of projectTabs.allContents()) wc.send(channel, payload)
 }
 
 /**
@@ -226,7 +240,7 @@ function registerIpc(): void {
    * openProjectAt once the unsaved-work guard has resolved.
    */
   ipcMain.handle(IPC.openProject, async (e): Promise<ProjectInfo | null> => {
-    const win = BrowserWindow.fromWebContents(e.sender)
+    const win = projectTabs.windowOf(e.sender)
     const result = await dialog.showOpenDialog(win!, {
       title: mainTranslator().t('menu.dialog.openProject'),
       properties: ['openDirectory']
@@ -242,8 +256,7 @@ function registerIpc(): void {
     st.pm.stop()
     st.project = st.pm.inspectProject(path)
     setTimeout(() => indexService.buildProjectIndex(path), 50) // background AI index
-    const win = BrowserWindow.fromWebContents(e.sender)
-    if (st.project && win) startWatching(win, st, path)
+    if (st.project) startWatching(e.sender, st, path)
     return st.project
   })
 
@@ -259,6 +272,34 @@ function registerIpc(): void {
   // Multi-window: a fresh, fully independent Studio window.
   ipcMain.handle(IPC.newWindow, async () => {
     createWindow()
+  })
+
+  // Project tabs: the same independent Studio, inside this window.
+  ipcMain.handle(IPC.tabNew, async (e) => {
+    const win = projectTabs.windowOf(e.sender)
+    if (!win) return
+    const view = new WebContentsView({ webPreferences: studioPreferences() })
+    view.setBackgroundColor(windowBackgroundColor())
+    attachStudio(view.webContents, win, true)
+    projectTabs.addTab(e.sender, view)
+  })
+  ipcMain.handle(IPC.tabActivate, async (e, id: number) => projectTabs.activateTab(e.sender, id))
+  ipcMain.handle(IPC.tabClose, async (e, id: number) => projectTabs.closeTab(e.sender, id))
+  ipcMain.handle(IPC.tabRelease, async (e) => {
+    const st = stateFor(e.sender)
+    st.pm.stop()
+    st.stopWatch?.()
+    st.stopGitWatch?.()
+    st.stopWatch = st.stopGitWatch = st.project = null
+    projectTabs.releaseTab(e.sender)
+  })
+  ipcMain.handle(IPC.tabReport, async (e, info: Parameters<typeof projectTabs.reportTab>[1]) =>
+    projectTabs.reportTab(e.sender, info)
+  )
+  projectTabs.onAskUnsaved(askToLoseTyping)
+  projectTabs.onTabShown((wc) => {
+    const state = menuStates.get(wc.id)
+    if (state) setMenuState(state)
   })
 
   // Search Everywhere: query the background AI project index.
@@ -372,7 +413,7 @@ function registerIpc(): void {
     // Bundle the three trust surfaces (fresh scan + ledger + audit tail) into a
     // Markdown report the user saves wherever they choose. Records the export.
     const report = buildComplianceReport(basename(project), Date.now(), scanProject(project), ledgerList(project, 1000), auditTail(200))
-    const win = BrowserWindow.fromWebContents(e.sender)
+    const win = projectTabs.windowOf(e.sender)
     const res = await dialog.showSaveDialog(win!, {
       title: mainTranslator().t('menu.dialog.compliance'),
       defaultPath: `compliance-${basename(project) || 'project'}.md`,
@@ -581,7 +622,10 @@ function registerIpc(): void {
   ipcMain.handle(IPC.ptyResize, async (_e, id: number, cols: number, rows: number) => pty.resize(id, cols, rows))
   ipcMain.handle(IPC.ptyKill, async (_e, id: number) => pty.kill(id))
   ipcMain.handle(IPC.ptyScrollback, async (_e, id: number) => pty.scrollback(id))
-  ipcMain.handle(IPC.menuState, async (_e, state: Parameters<typeof setMenuState>[0]) => setMenuState(state))
+  ipcMain.handle(IPC.menuState, async (e, state: MenuState) => {
+    menuStates.set(e.sender.id, { ...menuStates.get(e.sender.id), ...state })
+    if (projectTabs.activeContents() === e.sender) setMenuState(state)
+  })
 
   /* Connectors (MCP) + installable extensions. Every one of these is inert until the user enables
      it, and each tool stays behind its own approval — see mcp.ts for why that is the whole story. */
@@ -607,7 +651,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.connectorRemove, async (_e, id: string) => mcp.remove(id))
   ipcMain.handle(IPC.extensionsList, async () => extensions.listInstalled())
   ipcMain.handle(IPC.extensionInstallFolder, async (e) => {
-    const win = BrowserWindow.fromWebContents(e.sender)
+    const win = projectTabs.windowOf(e.sender)
     const picked = await dialog.showOpenDialog(win!, {
       title: mainTranslator().t('menu.dialog.extTitle'),
       message: mainTranslator().t('menu.dialog.extMessage'),
@@ -651,7 +695,7 @@ function registerIpc(): void {
   // ---- Enterprise: GitHub / git ----
   ipcMain.handle(IPC.ghUser, async () => gh.ghUser())
   ipcMain.handle(IPC.pickFolder, async (e) => {
-    const res = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, { title: mainTranslator().t('menu.dialog.folder'), properties: ['openDirectory', 'createDirectory'] })
+    const res = await dialog.showOpenDialog(projectTabs.windowOf(e.sender)!, { title: mainTranslator().t('menu.dialog.folder'), properties: ['openDirectory', 'createDirectory'] })
     return res.canceled || !res.filePaths.length ? null : res.filePaths[0]
   })
   ipcMain.handle(IPC.gitInfo, async (_e, projectPath: string) => gh.gitInfo(projectPath))
@@ -828,7 +872,7 @@ function registerIpc(): void {
     return next
   })
   ipcMain.handle(IPC.themeInstallFile, async (e) => {
-    const res = await installThemeFromFile(BrowserWindow.fromWebContents(e.sender))
+    const res = await installThemeFromFile(projectTabs.windowOf(e.sender))
     return res
   })
   ipcMain.handle(IPC.themeRemove, async (_e, id: string) => {
@@ -880,19 +924,25 @@ app.on('window-all-closed', () => {
  * has unsaved typing. Electron reports that as 'will-prevent-unload'; without a handler it closes anyway
  * and the typing is gone with no disk copy and no undo snapshot. Ask, and honour the answer.
  */
-function guardUnsavedOnClose(win: BrowserWindow): void {
-  win.webContents.on('will-prevent-unload', (event) => {
-    const choice = dialog.showMessageBoxSync(win, {
-      type: 'warning',
-      buttons: [mainTranslator().t('menu.dialog.keepEditing'), mainTranslator().t('menu.dialog.closeLose')],
-      defaultId: 0,
-      cancelId: 0,
-      title: mainTranslator().t('menu.dialog.unsavedTitle'),
-      message: mainTranslator().t('menu.dialog.unsaved'),
-      detail: mainTranslator().t('menu.dialog.unsavedDetail')
-    })
-    if (choice === 1) event.preventDefault() // preventDefault here = allow the close to proceed
+function guardUnsavedOnClose(wc: Electron.WebContents, win: BrowserWindow): void {
+  wc.on('will-prevent-unload', (event) => {
+    // preventDefault here = allow the close to proceed
+    if (projectTabs.hasAgreed(wc) || askToLoseTyping(win)) event.preventDefault()
+    else projectTabs.keepEditing(wc)
   })
+}
+
+function askToLoseTyping(win: BrowserWindow): boolean {
+  const choice = dialog.showMessageBoxSync(win, {
+    type: 'warning',
+    buttons: [mainTranslator().t('menu.dialog.keepEditing'), mainTranslator().t('menu.dialog.closeLose')],
+    defaultId: 0,
+    cancelId: 0,
+    title: mainTranslator().t('menu.dialog.unsavedTitle'),
+    message: mainTranslator().t('menu.dialog.unsaved'),
+    detail: mainTranslator().t('menu.dialog.unsavedDetail')
+  })
+  return choice === 1
 }
 
 // 'will-quit' fires only once every window has actually agreed to close. Stopping the dev servers in

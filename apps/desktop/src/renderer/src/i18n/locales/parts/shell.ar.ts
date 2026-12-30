@@ -96,6 +96,12 @@ export const shellAr: DeepPartial<typeof shellEn> = {
     branchTitle: 'فتح إدارة الإصدارات'
   },
   tabs: {
+    newTab: 'تبويب جديد',
+    rename: 'اضغط لإعادة التسمية',
+    renameLabel: 'الاسم الجديد',
+    add: 'فتح مشروع آخر في تبويب جديد',
+    addTitle: 'فتح مشروع آخر في تبويب جديد',
+    projects: 'المشاريع المفتوحة',
     openFiles: 'الملفات المفتوحة',
     preview: 'المعاينة',
     unsaved: 'غير محفوظ',

@@ -5,6 +5,8 @@ import type { EditorSelection } from './components/CodeEditor'
 import { runEditorAction, focusEditor } from './editor-bridge'
 import { PreviewPane } from './components/PreviewPane'
 import { WelcomeScreen } from './components/WelcomeScreen'
+import { CloseProjectTab, ProjectTabs } from './components/ProjectTabs'
+import { RenameName } from './components/RenameName'
 import { EditorEmptyState } from './components/EditorEmptyState'
 import { SettingsPanel, providerLabel, type SettingsTab } from './components/SettingsPanel'
 import { ActivityBar, type SidebarView } from './components/ActivityBar'
@@ -52,6 +54,7 @@ import type {
   DevServerState,
   LogLine,
   ProjectInfo,
+  ProjectTab,
   ProviderInfo,
   RemoteState
 } from '../../shared/types'
@@ -1033,7 +1036,8 @@ export function App(): React.JSX.Element {
   // unsaved buffers instantly. beforeunload is the only hook that can stop a native window close; main
   // turns the resulting 'will-prevent-unload' into a real Save/Discard/Cancel choice.
   const dirtyCount = tabs.filter((t) => t.dirty).length
-  useEffect(() => {
+  // Layout effect: armed in the same step that draws the unsaved dot, with no gap to close a tab in.
+  useLayoutEffect(() => {
     if (!dirtyCount) return
     const onBeforeUnload = (e: BeforeUnloadEvent): void => {
       e.preventDefault()
@@ -1071,27 +1075,82 @@ export function App(): React.JSX.Element {
     []
   )
 
-  const openProject = useCallback(async () => {
-    // openProject only PICKS the folder now; openProjectAt commits it. So "Cancel" in the unsaved-work
-    // guard genuinely leaves the current project running instead of half-switching it.
-    const picked = await window.studio.openProject()
-    if (!picked) return
-    guardProjectSwitch(() => {
-      void window.studio.openProjectAt(picked.path).then((info) => info && resetForProject(info))
-    })
-  }, [resetForProject, guardProjectSwitch])
+  /* Project tabs. Each tab is its own page; main holds the list and tells every page about it. */
+  const [projectTabs, setProjectTabs] = useState<{ self: number; tabs: ProjectTab[] }>({ self: 0, tabs: [] })
+  const projectTabsRef = useRef(projectTabs)
+  projectTabsRef.current = projectTabs
+  useEffect(() => window.studio.onTabsChanged(setProjectTabs), [])
+  /* A renamed tab changes only what the tab says, never the folder. Remembered per project. */
+  const [tabNames, setTabNames] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('studio.tabNames') || '{}') as Record<string, string>
+    } catch {
+      return {}
+    }
+  })
+  const projectTabName = project ? tabNames[project.path] || project.name : null
+  const renameProjectTab = (path: string, name: string): void => {
+    // Read again first: another tab may have been renamed since this one started.
+    let saved: Record<string, string> = {}
+    try {
+      saved = JSON.parse(localStorage.getItem('studio.tabNames') || '{}') as Record<string, string>
+    } catch {
+      /* unreadable: start again */
+    }
+    if (name) saved[path] = name
+    else delete saved[path]
+    localStorage.setItem('studio.tabNames', JSON.stringify(saved))
+    setTabNames(saved)
+  }
+  // Layout effect for the same reason: main asks about unsaved typing from what this reports.
+  useLayoutEffect(() => {
+    void window.studio.tabReport({ name: projectTabName, path: project?.path ?? null, status: server.status, dirty: dirtyCount > 0 })
+  }, [project, projectTabName, server.status, dirtyCount])
+  useEffect(
+    () =>
+      window.studio.onTabCloseSelf(() =>
+        guardProjectSwitch(() => {
+          setProject(null)
+          setTabs([])
+          setServer({ status: 'idle', url: null, error: null })
+          void window.studio.tabRelease()
+        })
+      ),
+    [guardProjectSwitch]
+  )
+  /** One project, one tab: go to the tab that already has it, and drop this one if it is empty. */
+  const goToOpenTab = useCallback(
+    (path: string): boolean => {
+      const { self, tabs: open } = projectTabsRef.current
+      const there = open.find((p) => p.path === path && p.id !== self)
+      if (!there) return false
+      void window.studio.tabActivate(there.id).then(() => {
+        if (!project) void window.studio.tabClose(self).then(() => window.studio.tabActivate(there.id))
+      })
+      return true
+    },
+    [project]
+  )
 
   /** Open a folder directly (used right after cloning a GitHub repo). */
   const openProjectAtPath = useCallback(
     async (path: string) => {
+      if (goToOpenTab(path)) return
       // Guard FIRST: openProjectAt is the COMMITTING handler (it stops the dev server and repoints
       // main's project), so calling it before the question left the app half-switched on Cancel.
       guardProjectSwitch(() => {
         void window.studio.openProjectAt(path).then((info) => info && resetForProject(info))
       })
     },
-    [resetForProject, guardProjectSwitch]
+    [resetForProject, guardProjectSwitch, goToOpenTab]
   )
+
+  const openProject = useCallback(async () => {
+    // openProject only PICKS the folder; openProjectAt commits it. So "Cancel" in the unsaved-work
+    // guard genuinely leaves the current project running instead of half-switching it.
+    const picked = await window.studio.openProject()
+    if (picked) void openProjectAtPath(picked.path)
+  }, [openProjectAtPath])
 
   /* Reopen whatever was open last time.
      Studio remembered your recent projects but always launched into an empty window, so the first
@@ -1103,7 +1162,8 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     if (restoredRef.current) return
     restoredRef.current = true
-    const last = localStorage.getItem('studio.lastProject')
+    // A new tab starts on the start screen; only the first page reopens the last project.
+    const last = new URLSearchParams(location.search).has('tab') ? null : localStorage.getItem('studio.lastProject')
     if (!last) {
       setRestoringProject(false)
       return
@@ -1632,6 +1692,7 @@ export function App(): React.JSX.Element {
         // ---- File
         case 'file.newFile': setSidebarView('explorer'); explorerRef.current?.startCreate('file'); break
         case 'file.newFolder': setSidebarView('explorer'); explorerRef.current?.startCreate('dir'); break
+        case 'file.newTab': void window.studio.tabNew(); break
         case 'file.newWindow': void window.studio.newWindow(); break
         case 'file.open': void openProject(); break
         case 'file.newProject': setShowNewProject(true); break
@@ -1786,6 +1847,7 @@ export function App(): React.JSX.Element {
   const paletteActions: PaletteAction[] = [
     { id: 'open', ...say('open'), run: () => void openProject() },
     { id: 'new-project', ...say('newProject'), run: () => setShowNewProject(true) },
+    { id: 'new-tab', ...say('newTab'), hint: key('T'), run: () => void window.studio.tabNew() },
     { id: 'new-window', ...say('newWindow'), hint: key('N'), run: () => void window.studio.newWindow() },
     { id: 'explorer', ...say(sidebarView ? 'hideSidebar' : 'showSidebar'), hint: key('B'), run: () => setSidebarView((v) => (v ? null : 'explorer')) },
     ...(project
@@ -2369,6 +2431,16 @@ export function App(): React.JSX.Element {
               </div>
             )}
 
+            {!project && projectTabs.tabs.length > 1 && (
+              <div className="tabbar" role="tablist" aria-label={tr('shell.tabs.projects')}>
+                <ProjectTabs tabs={projectTabs.tabs} self={projectTabs.self}>
+                  <div className="tab active" role="tab" aria-selected tabIndex={0}>
+                    <span className="tab-name">{tr('shell.tabs.newTab')}</span>
+                    <CloseProjectTab id={projectTabs.self} label={trf('shell.tabs.close', { name: tr('shell.tabs.newTab') })} />
+                  </div>
+                </ProjectTabs>
+              </div>
+            )}
             {!project ? (
               <WelcomeScreen
                 recents={recents}
@@ -2388,19 +2460,32 @@ export function App(): React.JSX.Element {
             ) : (
             <>
             <div className="tabbar" role="tablist" aria-label={tr('shell.tabs.openFiles')}>
+              <ProjectTabs tabs={projectTabs.tabs} self={projectTabs.self}>
               <div
                 className={`tab tab-preview ${activeTab === PREVIEW_TAB ? 'active' : ''}`}
                 onClick={() => setActiveTab(PREVIEW_TAB)}
                 onKeyDown={onTabKeyDown}
                 role="tab"
                 aria-selected={activeTab === PREVIEW_TAB}
+                title={tr('shell.tabs.preview')}
                 tabIndex={activeTab === PREVIEW_TAB ? 0 : -1}
               >
-                <span className={`badge badge-${server.status}`} aria-hidden="true" /> {tr('shell.tabs.preview')}
+                <span className={`badge badge-${server.status}`} aria-hidden="true" />
+                {/* This tab IS the project, so it carries the project's name. */}
+                <RenameName
+                  name={projectTabName ?? project.name}
+                  current={activeTab === PREVIEW_TAB}
+                  className="tab-preview-name"
+                  onRename={(name) => renameProjectTab(project.path, name)}
+                />
                 {/* The dot's colour is the only thing that says whether the preview is running; this
                     is that same fact, for anyone who can't see the colour. */}
-                <span className="sr-only"> — {statusPreviewText}</span>
+                <span className="sr-only"> — {tr('shell.tabs.preview')} — {statusPreviewText}</span>
+                {projectTabs.tabs.length > 1 && (
+                  <CloseProjectTab id={projectTabs.self} label={trf('shell.tabs.close', { name: speaker.ltr(projectTabName ?? project.name) })} />
+                )}
               </div>
+              </ProjectTabs>
               {/* Builder Mode keeps open files in memory — they are hidden, not closed, so switching
                   back to Developer Mode finds every tab (and every unsaved edit) exactly as it was. */}
               {(surface.code ? tabs : []).map((t) => (

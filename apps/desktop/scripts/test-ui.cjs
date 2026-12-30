@@ -235,21 +235,25 @@ async function openScm() {
 /** Real keystrokes with verify-and-retry: focus can be lost under machine load,
  * silently dropping typed characters. Types, verifies the buffer, retries. */
 async function typeVerified(text) {
+  const inBuffer = (t) => `window.__studioEditor?.getModel()?.getValue(1)?.includes(${JSON.stringify(t)})`
   const probe = text.trim()
   for (let attempt = 1; attempt <= 3; attempt++) {
     win.webContents.focus()
     await js(`window.__studioEditor?.focus(), 'ok'`)
     await sleep(250)
-    typeText(text)
+    typeText(text.replace(/\n$/, ''))
     try {
-      await waitFor(
-        `window.__studioEditor?.getModel()?.getValue()?.includes(${JSON.stringify(probe)})`,
-        { timeout: 2500, what: `typed text in buffer (attempt ${attempt})` }
-      )
-      return
+      await waitFor(inBuffer(probe), { timeout: 2500, what: `typed text in buffer (attempt ${attempt})` })
     } catch {
-      /* focus lost mid-type — refocus and retry */
+      continue /* focus lost mid-type — refocus and retry */
     }
+    if (!text.endsWith('\n')) return
+    // Return on its own, once the letters are in: in one burst it overtakes them.
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' })
+    win.webContents.sendInputEvent({ type: 'char', keyCode: 'Return' })
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' })
+    await waitFor(inBuffer(probe + '\n'), { timeout: 5000, what: 'the line break after the typed text' })
+    return
   }
   throw new Error(`typed text never reached the editor buffer: ${JSON.stringify(text)}`)
 }
@@ -783,7 +787,7 @@ async function run() {
     })
     const onDisk = fs.readFileSync(TARGET_ABS, 'utf8')
     await shot('saved')
-    if (!onDisk.includes(MARKER)) throw new Error('file on disk does NOT contain the typed text')
+    if (!onDisk.includes(`// ${MARKER}\n`)) throw new Error('file on disk does NOT contain the typed line')
     if (!/saved/i.test(msg)) throw new Error(`confirmation text = "${msg}"`)
     return `disk updated · "${msg.trim()}"`
   })
@@ -2013,6 +2017,109 @@ async function run() {
     extra.close()
     await waitFor(() => BrowserWindow.getAllWindows().length === before, { what: 'second window closed' })
     return 'palette → Terminal ✓ · second window opened + closed ✓'
+  })
+
+  await step('13w. Project tabs: + opens a second project beside Preview; both keep running, nothing unsaved is lost', async () => {
+    const windows = BrowserWindow.getAllWindows().length
+    const extras = () => webContents.getAllWebContents().filter((w) => /[?&]tab=new/.test(w.getURL()))
+    const strip = (wc) => wc.executeJavaScript(`[...document.querySelectorAll('.tabbar .tab-preview, .tabbar .tab-project, .tabbar .tab.active')].filter((e, i, a) => a.indexOf(e) === i).map((e) => e.textContent.replace(/[×—].*/s, '').trim()).join('|')`)
+    const click = (wc, sel, text = '') => wc.executeJavaScript(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => x.textContent.includes(${JSON.stringify(text)})); if (!e) throw new Error('nothing to click: ' + ${JSON.stringify(sel + ' ' + text)}); e.click(); return true })()`, true)
+    const inTab = (wc, expr, what, timeout = 20000) => waitFor(() => wc.executeJavaScript(expr), { timeout, what })
+    const STATIC = path.join(REPO, 'examples/hello-static')
+    const realOpen = dialog.showOpenDialog
+    const realAsk = dialog.showMessageBoxSync
+    try {
+      const mine = await js(`document.querySelector('.command-center, .topbar')?.textContent || ''`)
+      // One project open: its tab already carries the project's name and can be renamed.
+      if ((await js(`document.querySelector('.tab-preview-name')?.textContent`)) !== 'hello-vite') throw new Error('the project tab must show the project name')
+      await clickSel('.tab-preview')
+      await waitFor(`!!document.querySelector('.tab-preview.active')`, { what: 'the project tab in front' })
+      await clickSel('.tab-preview-name')
+      await waitFor(`!!document.querySelector('.tab-preview .rename-input')`, { what: 'renaming with one project open' })
+      await js(`document.querySelector('.rename-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`)
+      await waitFor(`!document.querySelector('.rename-input')`, { what: 'rename cancelled' })
+      await shot('project-tab-single')
+      await clickSel('.tab-add')
+      const tab = await waitFor(() => extras()[0], { what: 'the new tab' })
+      if (BrowserWindow.getAllWindows().length !== windows) throw new Error('+ must not open a window')
+      await inTab(tab, `!!document.querySelector('.welcome-screen') && !!document.querySelector('.tab-project')`, 'the start screen with the project strip')
+      // Open and run a different project there.
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [STATIC] })
+      tab.send('studio:menu-command', 'file.open')
+      await inTab(tab, `document.querySelector('.tab-preview-name')?.textContent === 'hello-static'`, 'the second project')
+      await click(tab, '.topbar-actions .btn', 'Run preview')
+      await inTab(tab, `!!document.querySelector('.tab-preview .badge-running')`, 'the second preview')
+      fs.writeFileSync(path.join(SHOTS, 'project-tabs.png'), (await tab.capturePage()).toPNG())
+      // A click on the name of the tab you are on renames it; the folder keeps its own name.
+      const rename = async (wc, sel, name, end = 'Enter') => {
+        await click(wc, sel)
+        await inTab(wc, `!!document.querySelector('.rename-input')`, 'the rename box')
+        await wc.executeJavaScript(`(() => { const i = document.querySelector('.rename-input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(name)}); i.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
+        await wc.executeJavaScript(`document.querySelector('.rename-input').dispatchEvent(new KeyboardEvent('keydown', { key: '${end}', bubbles: true })); true`)
+        await inTab(wc, `!document.querySelector('.rename-input')`, 'the rename box closed')
+      }
+      await rename(tab, '.tab-preview-name', 'My site')
+      await waitFor(`document.querySelector('.tab-project .tab-name')?.textContent === 'My site'`, { what: 'the new name in the first tab' })
+      await rename(tab, '.tab-preview-name', 'dropped', 'Escape')
+      if ((await tab.executeJavaScript(`document.querySelector('.tab-preview-name').textContent`)) !== 'My site') throw new Error('Escape must keep the old name')
+      if (!fs.existsSync(STATIC)) throw new Error('renaming a tab touched the folder')
+      await rename(tab, '.tab-preview-name', '')
+      await inTab(tab, `document.querySelector('.tab-preview-name').textContent === 'hello-static'`, 'an empty name restoring the original')
+      // Same for terminals.
+      // The panel may be closed, or already on the terminal: both are remembered from earlier.
+      if (!(await tab.executeJavaScript(`!!document.querySelector('.term-tab')`))) {
+        if (await tab.executeJavaScript(`!!document.querySelector('.panel-tabs')`)) await click(tab, '.panel-tabs .seg-btn', 'Terminal')
+        else await click(tab, '.ab-btn[aria-label*="erminal"]')
+      }
+      await inTab(tab, `!!document.querySelector('.term-tab.active .term-tab-name')`, 'the terminal list')
+      await rename(tab, '.term-tab.active .term-tab-name', 'Server')
+      await inTab(tab, `document.querySelector('.term-tab.active .term-tab-name').textContent === 'Server'`, 'the renamed terminal')
+      await click(tab, '.term-add')
+      await inTab(tab, `document.querySelectorAll('.term-tab').length === 2`, 'a second terminal')
+      await click(tab, '.term-tab:not(.active) .term-tab-name')
+      if (await tab.executeJavaScript(`!!document.querySelector('.rename-input')`)) throw new Error('the first click must select, not rename')
+      await sleep(300)
+      fs.writeFileSync(path.join(SHOTS, 'project-tabs.png'), (await tab.capturePage()).toPNG())
+      // The first project never noticed.
+      await waitFor(`!!document.querySelector('.tab-project .badge-running')`, { what: 'the first tab showing the second as running' })
+      if ((await js(`document.querySelector('.command-center, .topbar')?.textContent || ''`)) !== mine) throw new Error('the first project changed')
+      const names = await strip(tab)
+      // Opening a project that already has a tab goes to that tab.
+      await click(tab, '.tab-project')
+      win.webContents.send('studio:menu-command', 'file.open')
+      await sleep(1200)
+      if (extras().length !== 1) throw new Error('the same project was opened twice')
+      if ((await js(`document.querySelector('.command-center, .topbar')?.textContent || ''`)) !== mine) throw new Error('the first tab was replaced')
+      // Closing over unsaved typing asks, and "Keep editing" keeps it.
+      await tab.executeJavaScript(`if (!document.querySelector('.ex-tree')) [...document.querySelectorAll('.ab-btn')][0].click(); true`, true)
+      await inTab(tab, `[...document.querySelectorAll('.ex-row')].some((r) => r.textContent.includes('index.html'))`, 'the files of the second project')
+      await tab.executeJavaScript(`[...document.querySelectorAll('.ex-row')].find((r) => r.textContent.includes('index.html')).click(); true`, true)
+      await inTab(tab, `!!window.__studioEditor?.getModel?.()?.getValue().includes('Welcome')`, 'the file open in the second tab', 30000)
+      await tab.executeJavaScript(`window.__studioEditor.executeEdits('t', [{ range: { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 }, text: 'UNSAVED' }]); true`, true)
+      await inTab(tab, `!!document.querySelector('.tab-dot')`, 'the unsaved dot')
+      let asked = 0
+      dialog.showMessageBoxSync = () => (asked++, 0)
+      await js(`document.querySelector('.tab-project .tab-close').click(); true`)
+      await waitFor(() => asked === 1, { what: 'the unsaved question' })
+      await sleep(500)
+      if (tab.isDestroyed() || !(await tab.executeJavaScript(`window.__studioEditor.getValue().startsWith('UNSAVED')`))) throw new Error('"Keep editing" lost the typing')
+      // Closing the whole window must ask as well.
+      win.close()
+      await waitFor(() => asked === 2, { what: 'the question on closing the window' })
+      await sleep(500)
+      if (win.isDestroyed() || tab.isDestroyed()) throw new Error('the window closed over unsaved typing')
+      if (asked !== 2) throw new Error(`asked ${asked - 1} times for one window`)
+      dialog.showMessageBoxSync = () => 1
+      await js(`document.querySelector('.tab-project .tab-close').click(); true`)
+      await waitFor(() => extras().length === 0, { what: 'the second tab closed' })
+      await waitFor(`!document.querySelector('.tab-project')`, { what: 'one project left in the strip' })
+      if (fs.readFileSync(path.join(STATIC, 'index.html'), 'utf8').startsWith('UNSAVED')) throw new Error('unsaved typing reached the disk')
+      return `strip: ${names} · both ran at once · no duplicates · tab and terminal renamed · asked before losing typing (tab and window)`
+    } finally {
+      dialog.showOpenDialog = realOpen
+      dialog.showMessageBoxSync = realAsk
+      for (const w of extras()) w.close()
+    }
   })
 
   await step('14j. Problems panel collects preview errors; ⌘P Search Everywhere jumps to symbols', async () => {

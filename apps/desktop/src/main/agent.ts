@@ -83,7 +83,7 @@ Rules:
 - ALWAYS read a file before writing it. write must contain the ENTIRE file, not a fragment.
 - Prefer the smallest change that accomplishes the goal; preserve style, imports, formatting.
 - run may only use safe commands: ls, git status/diff/log, npm test, npm run <script>, npx tsc, node <file>, and installing dependencies (npm install / npm i / yarn / yarn add / pnpm install / pnpm add / bun install / bun add / pip install / poetry install). If a build or run fails because dependencies are missing, install them yourself with one of these — do not just tell the user to do it. Other commands will be refused.
-- When the user asks you to "run", "start", "launch", or "preview" the app/website itself (as opposed to a one-shot script), use ACTION run_preview. NEVER use run for npm start/npm run dev/anything long-running — those never exit, run will refuse them, and you must NOT tell the user to type it into the Terminal themselves. run_preview starts the SAME dev server the app's own "Run preview" button starts, and the user sees it live in the app's Preview tab — you never need to mention a URL, a terminal, or a browser tab unless run_preview's result tells you to.
+- When the user asks you to "run", "start", "launch", or "preview" the app/website itself (as opposed to a one-shot script), use ACTION run_preview. NEVER use run for npm start/npm run dev/anything long-running — those never exit, run will refuse them, and you must NOT tell the user to type it into the Terminal themselves. run_preview starts the SAME dev server the app's own "Run preview" button starts, and the user sees it live in the project's own tab, the one with the project's name — you never need to mention a URL, a terminal, or a browser tab unless run_preview's result tells you to.
 - When the goal is achieved (or impossible), use ACTION done with an honest summary.
 - Use remember when you learn something about this project that would NOT be obvious from reading the code again later: a goal, a rule the business depends on, something you must never do, a convention, a decision and why, or work left pending. kind is one of: goal, decision, convention, design-rule, business-rule, bug, debt, file, preference, forbidden, pending, idea. Do NOT remember things that are already in the code — the code is read fresh every time; remember only what re-reading it could never tell you.
 - After changing something the user can SEE, use the preview actions to try it yourself: run_preview, then preview_click / preview_type the thing you changed, then preview_snap. If an interaction fails, say so — a screenshot of the working feature is worth more than any description, and claiming it works without trying it is the one thing you must never do.
@@ -396,7 +396,7 @@ async function toolRunPreview(root: string, pm: ProcessManager | undefined): Pro
   if (!pm) return 'ERROR: preview control is unavailable in this context.'
   const already = pm.getState()
   if (already.status === 'running' && already.url) {
-    return `Already running at ${already.url} — the Preview tab in the app already shows it live, no need to start it again.`
+    return `Already running at ${already.url} — the project's tab in the app already shows it live, no need to start it again.`
   }
   const info = pm.inspectProject(root)
   if (info.framework !== 'static-html' && !info.devScript) {
@@ -406,11 +406,11 @@ async function toolRunPreview(root: string, pm: ProcessManager | undefined): Pro
   const deadline = Date.now() + 20_000
   while (Date.now() < deadline) {
     const s = pm.getState()
-    if (s.status === 'running' && s.url) return `Running at ${s.url} — the Preview tab in the app now shows it live. Tell the user to look there; they do not need to open a terminal or a browser.`
+    if (s.status === 'running' && s.url) return `Running at ${s.url} — the project's tab in the app now shows it live. Tell the user to look there; they do not need to open a terminal or a browser.`
     if (s.status === 'error') return `ERROR starting the preview: ${s.error ?? 'unknown error'}`
     await new Promise((r) => setTimeout(r, 300))
   }
-  return 'Still starting after 20 seconds — a big project can take a while on its first boot. Check the Preview tab; if it is still not up shortly, say so honestly instead of claiming it worked.'
+  return 'Still starting after 20 seconds — a big project can take a while on its first boot. Check the project tab; if it is still not up shortly, say so honestly instead of claiming it worked.'
 }
 
 /**
@@ -893,7 +893,7 @@ export async function startAgent(req: AgentRunRequest, emit: (ev: AgentEvent) =>
           const sp = parsed.arg.indexOf(' ')
           const target = action === 'type' && sp > 0 ? parsed.arg.slice(0, sp) : parsed.arg
           const typed = action === 'type' && sp > 0 ? parsed.arg.slice(sp + 1) : undefined
-          const r = await previewctl.request(action, target, typed)
+          const r = await previewctl.request(action, target, typed, project)
           observation = r.ok ? r.text || 'Done.' : `ERROR: ${r.error}`
           if (r.ok && r.dataUrl) lastSnapshot = r.dataUrl
           emit({ runId, type: 'tool', tool: parsed.tool, detail: (target || 'screenshot').slice(0, 80), ok: r.ok })

@@ -1,5 +1,6 @@
-import { BrowserWindow, webContents } from 'electron'
+import { webContents } from 'electron'
 import { IPC } from '../shared/ipc'
+import { activeContents, contentsForProject, windowOf } from './tabs'
 import type { PreviewControlAction, PreviewControlResult } from '../shared/types'
 
 /**
@@ -19,6 +20,8 @@ import type { PreviewControlAction, PreviewControlResult } from '../shared/types
 interface Pending {
   resolve: (r: PreviewControlResult) => void
   timer: NodeJS.Timeout
+  /** The page that was asked, so the screenshot is of the same project. */
+  page: Electron.WebContents
 }
 
 const pending = new Map<number, Pending>()
@@ -26,9 +29,10 @@ let seq = 0
 
 const TIMEOUT_MS = 15_000
 
-export function request(action: PreviewControlAction, arg: string, text?: string): Promise<PreviewControlResult> {
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  if (!win || win.isDestroyed()) {
+export function request(action: PreviewControlAction, arg: string, text?: string, project?: string): Promise<PreviewControlResult> {
+  // The agent may be working in a tab the user has since left: drive ITS preview, not the one on screen.
+  const page = project ? contentsForProject(project) : activeContents()
+  if (!page) {
     return Promise.resolve({ ok: false, error: 'No window is open.' })
   }
   const id = ++seq
@@ -37,8 +41,8 @@ export function request(action: PreviewControlAction, arg: string, text?: string
       pending.delete(id)
       resolve({ ok: false, error: 'The preview did not respond — is it running?' })
     }, TIMEOUT_MS)
-    pending.set(id, { resolve, timer })
-    win.webContents.send(IPC.previewControl, { id, action, arg, text })
+    pending.set(id, { resolve, timer, page })
+    page.send(IPC.previewControl, { id, action, arg, text })
   })
 }
 
@@ -71,13 +75,13 @@ export async function settle(id: number, result: PreviewControlResult): Promise<
        The window always can, and the shot is better evidence anyway: it shows the change inside the
        app, in context, rather than a disembodied rectangle. */
     const guest = webContents.fromId(result.webContentsId)
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    if ((!guest || guest.isDestroyed()) && !win) {
+    const page = !p.page.isDestroyed() && windowOf(p.page) ? p.page : null
+    if ((!guest || guest.isDestroyed()) && !page) {
       finish({ ok: false, error: 'The preview frame went away before it could be captured.' })
       return
     }
     try {
-      const capture = win && !win.isDestroyed() ? win.webContents.capturePage() : guest!.capturePage()
+      const capture = page ? page.capturePage() : guest!.capturePage()
       const img = await Promise.race([capture, new Promise<null>((r) => setTimeout(() => r(null), CAPTURE_MS))])
       if (!img) {
         finish({ ok: false, error: 'The preview did not produce a screenshot in time (is the Preview tab visible?).' })
