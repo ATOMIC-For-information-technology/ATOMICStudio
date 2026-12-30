@@ -6,8 +6,8 @@ A minimal Next.js App Router starter project for ATOMIC Studio.
 
 - `app/layout.tsx` — Minimal root HTML layout and metadata
 - `app/page.tsx` — The main application page
-- `app/globals.css` — Clean, dependency-light styles
-- `components/Card.tsx` — Reusable interactive React client component
+- `app/globals.css` — The welcome page styles (four colours at the top drive the page)
+- `components/Card.tsx` — The orbits and their button, an interactive React client component
 
 ## Getting Started
 
@@ -43,4 +43,4 @@ npm run build
 1. Open ATOMIC Studio.
 2. Click **Open project** and select `examples/hello-next`.
 3. Click **Run preview** in the top bar to launch the Next.js dev server.
-4. Click **Select element** (or press the inspector shortcut) to click any element in the live preview and edit its source directly.
+4. Tell the agent what you want to change. (**Select element** cannot find the source of a Next.js 16 page yet.)

@@ -3,11 +3,9 @@ import Card from '../components/Card'
 
 export default function Page(): React.JSX.Element {
   return (
-    <main className="container">
-      <h1 className="title">Hello from Next.js 👋</h1>
-      <p className="description">
-        This sample Next.js App Router app is running live in ATOMIC Studio.
-      </p>
+    <main className="welcome">
+      <h1>Welcome to ATOMIC Studio</h1>
+      <p>This page runs on Next.js. Tell the agent what you want to change.</p>
       <Card />
     </main>
   )

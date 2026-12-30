@@ -10,6 +10,8 @@ interface Props {
   preloadUrl: string
   pickMode: boolean
   onSelect: (sel: CanvasSelection) => void
+  /** Picking ended without a selection: cancelled, or Studio could not find the code for the item. */
+  onPickEnd: (cancelled: boolean) => void
   onError?: (err: CanvasError) => void
   /** Percent scale override (e.g. 75, 100, 150) from the preview toolbar's zoom control.
    *  Undefined/null falls back to the auto-fit scale every frame has always used. */
@@ -58,10 +60,14 @@ export function getPreviewTarget(): WebviewEl | null {
  * we can pick elements inside the running app. Scaled to fit the canvas while
  * keeping the device's logical resolution.
  */
-export function DeviceFrame({ device, url, preloadUrl, pickMode, onSelect, onError, zoom }: Props): React.JSX.Element {
+export function DeviceFrame({ device, url, preloadUrl, pickMode, onSelect, onPickEnd, onError, zoom }: Props): React.JSX.Element {
   const { t } = useTranslation()
   const webviewRef = useRef<WebviewEl | null>(null)
   const readyRef = useRef(false)
+  /* The webview listeners attach once, so they read the CURRENT props here. With the first render's
+     values, a page reload re-armed picking after it had been switched off. */
+  const live = useRef({ pickMode, onSelect, onPickEnd, onError })
+  live.current = { pickMode, onSelect, onPickEnd, onError }
 
   useEffect(() => {
     const wv = webviewRef.current
@@ -99,12 +105,13 @@ export function DeviceFrame({ device, url, preloadUrl, pickMode, onSelect, onErr
     if (!wv) return
     const onReady = () => {
       readyRef.current = true
-      wv.send(IPC.canvasSetPicker, pickMode)
+      wv.send(IPC.canvasSetPicker, live.current.pickMode)
     }
     const onIpc = (e: unknown) => {
       const msg = e as { channel: string; args: unknown[] }
-      if (msg.channel === IPC.canvasSelect) onSelect(msg.args[0] as CanvasSelection)
-      else if (msg.channel === IPC.canvasError) onError?.(msg.args[0] as CanvasError)
+      if (msg.channel === IPC.canvasSelect) live.current.onSelect(msg.args[0] as CanvasSelection)
+      else if (msg.channel === IPC.canvasPickEnd) live.current.onPickEnd(!!(msg.args[0] as { cancelled?: boolean })?.cancelled)
+      else if (msg.channel === IPC.canvasError) live.current.onError?.(msg.args[0] as CanvasError)
     }
     wv.addEventListener('dom-ready', onReady)
     wv.addEventListener('ipc-message', onIpc)
@@ -112,7 +119,6 @@ export function DeviceFrame({ device, url, preloadUrl, pickMode, onSelect, onErr
       wv.removeEventListener('dom-ready', onReady)
       wv.removeEventListener('ipc-message', onIpc)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Push pick-mode changes into the running app.

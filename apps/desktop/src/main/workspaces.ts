@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { welcomeHtml } from './starter-page'
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -110,8 +111,7 @@ const newId = (): string => randomBytes(5).toString('hex')
 const TEMPLATES: Record<string, { files: Record<string, string>; manifest: WorkspaceManifest }> = {
   'static-html': {
     files: {
-      'index.html':
-        '<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="utf-8" />\n  <title>New ATOMIC workspace</title>\n</head>\n<body>\n  <h1>Your workspace is ready 🎉</h1>\n  <p>Open index.html in the editor and start building.</p>\n</body>\n</html>\n',
+      'index.html': welcomeHtml('New workspace', 'Your workspace is ready', 'Click anything on this page, then say what you want to change.'),
       'workspace.json': JSON.stringify({ language: 'html', framework: 'static-html', template: 'static-html', ai: 'enabled' }, null, 2) + '\n'
     },
     manifest: { language: 'html', framework: 'static-html', template: 'static-html' }

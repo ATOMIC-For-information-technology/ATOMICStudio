@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { execStream } from './terminal'
+import { WELCOME_CSS, WELCOME_TSX, welcomeHtml } from './starter-page'
 import type { LogLine } from '../shared/types'
 
 /**
@@ -9,29 +10,16 @@ import type { LogLine } from '../shared/types'
  * vite-react scaffolds + runs `npm install` so Run preview works right away.
  */
 
-const HELLO_TSX = `import React from 'react'
-import ReactDOM from 'react-dom/client'
-
-function App(): React.JSX.Element {
-  return (
-    <div style={{ fontFamily: 'system-ui', padding: 40, textAlign: 'center' }}>
-      <h1 style={{ color: '#2563eb' }}>Your new app 🎉</h1>
-      <p>Click any element in the preview and describe a change — or ask the Agent.</p>
-      <button style={{ padding: '8px 16px', fontSize: 16 }}>Click me</button>
-    </div>
-  )
-}
-
-ReactDOM.createRoot(document.getElementById('root')!).render(<App />)
-`
-
 export const PROJECT_TEMPLATES: Record<string, { label: string; needsInstall: boolean; files: Record<string, string> }> = {
   'static-html': {
     label: 'Simple website (no setup)',
     needsInstall: false,
     files: {
-      'index.html':
-        '<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="utf-8" />\n  <meta name="viewport" content="width=device-width, initial-scale=1" />\n  <title>My website</title>\n  <style>\n    body { font-family: system-ui, sans-serif; text-align: center; padding: 48px; }\n    h1 { color: #2563eb; }\n  </style>\n</head>\n<body>\n  <h1>Your new website 🎉</h1>\n  <p>Open index.html in the editor, press Run preview, and start building.</p>\n</body>\n</html>\n'
+      'index.html': welcomeHtml(
+        'My website',
+        'Welcome to your new website',
+        'Click anything on this page, then say what you want to change.'
+      )
     }
   },
   'vite-react': {
@@ -51,9 +39,10 @@ export const PROJECT_TEMPLATES: Record<string, { label: string; needsInstall: bo
         2
       ) + '\n',
       'index.html':
-        '<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="utf-8" />\n  <title>New ATOMIC app</title>\n</head>\n<body>\n  <div id="root"></div>\n  <script type="module" src="/src/main.tsx"></script>\n</body>\n</html>\n',
+        '<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="utf-8" />\n  <meta name="viewport" content="width=device-width, initial-scale=1" />\n  <title>My app</title>\n  <link rel="stylesheet" href="/src/welcome.css" />\n</head>\n<body>\n  <div id="root"></div>\n  <script type="module" src="/src/main.tsx"></script>\n</body>\n</html>\n',
       'vite.config.ts': "import { defineConfig } from 'vite'\nimport react from '@vitejs/plugin-react'\n\nexport default defineConfig({ plugins: [react()] })\n",
-      'src/main.tsx': HELLO_TSX
+      'src/main.tsx': WELCOME_TSX,
+      'src/welcome.css': WELCOME_CSS
     }
   }
 }

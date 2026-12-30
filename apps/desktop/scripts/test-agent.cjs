@@ -44,7 +44,7 @@ fs.mkdirSync(WORKDIR, { recursive: true })
 // Transpile the main-process modules the agent needs (CJS, node platform).
 execSync(
   `"${esbuild}" ` +
-    ['agent', 'providers', 'fs-service', 'diff', 'terminal', 'undo', 'keyvault', 'util', 'index-service', 'static-server', 'git', 'git-exec', 'git-core', 'git-history', 'git-snapshot', 'git-insight', 'forge', 'forge-github', 'forge-atomic', 'forge-gitlab', 'identity', 'remote', 'git-provision', 'audit', 'ai-edit', 'workspaces', 'docker', 'projects', 'policy', 'insight', 'ledger', 'security', 'compliance', 'decisions', 'analytics', 'drift', 'design', 'models', 'apply-tokens', 'impact', 'dependency', 'testgen', 'runbook', 'publish', 'watcher', 'mcp', 'extensions', 'previewctl', 'memory', 'memory-file', 'process-manager', 'mode', 'menu', 'language', 'media', 'pty', 'buildmetrics']
+    ['agent', 'providers', 'fs-service', 'diff', 'terminal', 'undo', 'keyvault', 'util', 'index-service', 'static-server', 'git', 'git-exec', 'git-core', 'git-history', 'git-snapshot', 'git-insight', 'forge', 'forge-github', 'forge-atomic', 'forge-gitlab', 'identity', 'remote', 'git-provision', 'audit', 'ai-edit', 'workspaces', 'docker', 'projects', 'starter-page', 'policy', 'insight', 'ledger', 'security', 'compliance', 'decisions', 'analytics', 'drift', 'design', 'models', 'apply-tokens', 'impact', 'dependency', 'testgen', 'runbook', 'publish', 'watcher', 'mcp', 'extensions', 'previewctl', 'memory', 'memory-file', 'process-manager', 'mode', 'menu', 'language', 'media', 'pty', 'buildmetrics']
       .map((m) => `"${path.join(SRC, 'main', m + '.ts')}"`)
       .join(' ') +
     ` --outdir="${path.join(WORKDIR, 'main')}" --format=cjs --platform=node --log-level=silent`,
@@ -669,6 +669,20 @@ app.whenReady().then(async () => {
     } finally {
       handle.close()
     }
+  })
+
+  await step('plain websites are click-to-edit: every element knows its file and line, and nothing else changes', async () => {
+    const page = [
+      '<!DOCTYPE html>', '<html><head><title>a < b</title>', '<style>p > b { color: red }</style></head>', '<body class="x">',
+      '<!-- <p>not me</p> -->', '<h1', '  title="a > b">Hi</h1>', '<img src=a.png/><br/>',
+      '<script>const t = "<p>no</p>"; if (1<2) {}</script>', '<svg><path d="M0 0" /></svg>', '</body></html>'
+    ].join('\n')
+    const out = staticServer.stampHtml(page, 'sub/a"b.html')
+    if (out.replace(/ data-canvas-(?:file|line|name|fallback)="[^"]*"/g, '') !== page) throw new Error('stamping changed more than its own marks')
+    const got = [...out.matchAll(/data-canvas-line="(\d+)" data-canvas-name="(\w+)"/g)].map((m) => `${m[2]}:${m[1]}`).join(' ')
+    if (got !== 'h1:6 img:8 br:8 svg:10 path:10') throw new Error(`stamped: ${got}`)
+    if (!out.includes('data-canvas-file="sub/a&quot;b.html"')) throw new Error('the file name must be escaped')
+    return got
   })
 
   await step('writeFile creates missing parent folders (a fresh project has no src/ yet)', async () => {

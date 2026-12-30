@@ -956,6 +956,57 @@ async function run() {
     return chip
   })
 
+  await step('6f. Select element lasts for ONE click: a miss, a click outside, Escape and a reload all leave it off', async () => {
+    const guest = webContents.getAllWebContents().filter((w) => w.getType() === 'webview')[0]
+    const armed = () => js(`!!document.querySelector('.preview-toolbar .btn.toggled')`)
+    const guestArmed = () => guest.executeJavaScript(`document.documentElement.getAttribute('data-atomic-picking') === '1'`)
+    const arm = async () => {
+      await clickByText('.preview-toolbar .btn', 'Select element')
+      await waitFor(guestArmed, { timeout: 5000, what: 'the preview to start selecting' })
+    }
+    const off = async (why) => {
+      await waitFor(async () => !(await armed()) && !(await guestArmed()), { timeout: 5000, what: `selecting to end after ${why}` })
+    }
+    // Two quick clicks: the first selects, the second belongs to the page again.
+    await arm()
+    const second = await guest.executeJavaScript(`(() => {
+      const fire = (el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      fire(document.querySelector('h1')); return fire(document.querySelector('button')) })()`)
+    if (!second) throw new Error('the second click was swallowed: still selecting')
+    await off('a selection')
+    const chip = await waitFor(`document.querySelector('.sel-chip')?.textContent || ''`, { timeout: 5000, what: 'the first selection' })
+    if (!chip.includes('<h1>')) throw new Error(`the second click replaced the selection: ${chip}`)
+    await clickByText('.edit-panel .btn', 'Cancel')
+    // An item Studio cannot trace.
+    await arm()
+    await guest.executeJavaScript(`document.body.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); 1`)
+    await off('a miss')
+    await waitFor(`/could not find the code/.test(document.body.textContent)`, { timeout: 5000, what: 'the reason' })
+    // A click elsewhere in Studio, but not on the preview's own toolbar.
+    await arm()
+    const press = (sel) => js(`document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); 1`)
+    await press('.preview-toolbar .seg-btn')
+    if (!(await armed())) throw new Error('choosing a device must not end selecting')
+    await press('.left')
+    await off('a click outside')
+    await arm()
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 1`)
+    await off('Escape')
+    // A frame mounted WHILE selecting used to re-arm itself on every later reload.
+    await arm()
+    await clickByText('.preview-toolbar .seg-btn', 'iPhone')
+    await sleep(2500)
+    await clickByText('.preview-toolbar .btn', 'Click an element')
+    const phone = webContents.getAllWebContents().filter((w) => w.getType() === 'webview')[0]
+    phone.reload()
+    await sleep(2500)
+    const again = await phone.executeJavaScript(`document.documentElement.getAttribute('data-atomic-picking')`)
+    if (again === '1') throw new Error('a reload switched selecting back on')
+    await clickByText('.preview-toolbar .seg-btn', 'Desktop')
+    await sleep(1500)
+    return 'one click · miss explained · outside click · Escape · reload stays off'
+  })
+
   // --- 7. iOS simulator menu ----------------------------------------------
   await step('7. iOS Simulator menu lists real simulators from this Mac', async () => {
     await clickByText('.sim-menu .btn', 'iOS Simulator')
@@ -3247,7 +3298,7 @@ function App(): React.JSX.Element {
   const [msg, setMsg] = React.useState('not clicked')
   return (
     <div style={{ fontFamily: 'system-ui', padding: 40, textAlign: 'center' }}>
-      <h1 style={{ color: '#2563eb' }}>Hello from ATOMIC Studio</h1>
+      <h1 style={{ color: '#2563eb' }}>Welcome to ATOMIC Studio</h1>
       <p id="out">{msg}</p>
       <button onClick={() => setMsg('CLICKED_OK')}>Press me</button>
     </div>

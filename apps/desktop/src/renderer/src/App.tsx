@@ -1134,6 +1134,29 @@ export function App(): React.JSX.Element {
     setShowAgent(true) // the right dock is the single AI surface
   }, [])
 
+  const onPickEnd = useCallback((cancelled: boolean) => {
+    setPickMode(false)
+    if (!cancelled) setEditMsg({ type: 'err', text: sayNow('shell.toast.pickMissed') })
+  }, [])
+
+  // Picking lasts for one click. A click anywhere outside the preview, or Escape, also ends it. The
+  // preview toolbar is exempt: you may still switch device or zoom before choosing.
+  useEffect(() => {
+    if (!pickMode) return
+    const leave = (e: PointerEvent): void => {
+      if (!(e.target as Element | null)?.closest?.('.preview-toolbar, webview')) setPickMode(false)
+    }
+    const escape = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setPickMode(false)
+    }
+    window.addEventListener('pointerdown', leave, true)
+    window.addEventListener('keydown', escape, true)
+    return () => {
+      window.removeEventListener('pointerdown', leave, true)
+      window.removeEventListener('keydown', escape, true)
+    }
+  }, [pickMode])
+
   // Preview errors surface in the right dock too (with the Fix button).
   useEffect(() => {
     if (lastError && !autoFixing) setShowAgent(true)
@@ -2502,6 +2525,7 @@ export function App(): React.JSX.Element {
                   pickMode={pickMode}
                   onTogglePick={() => setPickMode((v) => !v)}
                   onSelect={onSelect}
+                  onPickEnd={onPickEnd}
                   onError={onPreviewError}
                 />
               ) : activeTabObj ? (

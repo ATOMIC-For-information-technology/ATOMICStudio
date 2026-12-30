@@ -10,9 +10,9 @@ import template from './app.component.html?raw'
   template
 })
 export class AppComponent {
-  count = 0
+  laps = 0
 
-  increment(): void {
-    this.count++
+  addLap(): void {
+    this.laps++
   }
 }
