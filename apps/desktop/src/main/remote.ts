@@ -4,6 +4,7 @@ import { binOverride } from './util'
 import { audit } from './audit'
 import { applyEnterprisePolicy } from './policy'
 import { certificateCredential } from './identity'
+import { message, type Said } from '../shared/say'
 import type {
   RemoteConfig,
   RemoteDirEntry,
@@ -20,6 +21,18 @@ import type {
  *
  * STUDIO_SSH_BIN overrides the binary so tests can run against a local fake.
  */
+
+/** A refusal in English, with the language-neutral note the screen speaks it from. */
+export const fail = (code: string, vars?: Said['vars']): { ok: false; error: string; said: Said[] } => {
+  const { message: error, said } = message(`@tools.remote.err.${code}`, vars)
+  return { ok: false, error, said }
+}
+
+/** The same, for a command run: the sentence goes where the command's output would have been. */
+export const refuse = (code: string): { ok: false; output: string; said: Said[] } => {
+  const { error: output, said } = fail(code)
+  return { ok: false, output, said }
+}
 
 let session: { cfg: RemoteConfig; policy: RemotePolicy } | null = null
 
@@ -121,10 +134,10 @@ function remoteSafe(path: string): string | null {
 export async function remoteConnect(cfg: RemoteConfig, policy: RemotePolicy): Promise<RemoteResult> {
   const probe = await sshRun(cfg, `sh -c 'test -d ${rq(cfg.root)} && echo STUDIO_OK || echo STUDIO_NO_DIR'`)
   if (probe.code !== 0) {
-    return { ok: false, error: `Could not reach ${cfg.user}@${cfg.host}:${cfg.port || 22} — ${probe.output.trim().split('\n').pop() ?? 'ssh failed'}` }
+    return fail('unreachable', { who: `${cfg.user}@${cfg.host}:${cfg.port || 22}`, detail: probe.output.trim().split('\n').pop() ?? 'ssh failed' })
   }
   if (!probe.output.includes('STUDIO_OK')) {
-    return { ok: false, error: `Connected, but ${cfg.root} does not exist on the server.` }
+    return fail('noFolder', { path: cfg.root })
   }
   session = { cfg, policy: applyEnterprisePolicy(policy) }
   audit('remote-connect', `${cfg.user}@${cfg.host}:${cfg.root} confidential=${session.policy.confidential} export=${session.policy.allowExport} readOnly=${Boolean(session.policy.readOnly)}`)
@@ -154,37 +167,37 @@ export async function remoteList(path: string): Promise<RemoteDirEntry[]> {
 }
 
 export async function remoteRead(path: string): Promise<RemoteReadResult> {
-  if (!session) return { ok: false, error: 'Not connected.' }
+  if (!session) return fail('notConnected')
   const safe = remoteSafe(path)
-  if (!safe) return { ok: false, error: 'Path is outside the company workspace.' }
+  if (!safe) return fail('outside')
   const res = await sshRun(session.cfg, `sh -c 'wc -c < ${rq(safe)} && cat ${rq(safe)}'`)
-  if (res.code !== 0) return { ok: false, error: 'Could not read the file.' }
+  if (res.code !== 0) return fail('readFailed')
   const nl = res.output.indexOf('\n')
   const size = parseInt(res.output.slice(0, nl).trim(), 10)
-  if (Number.isFinite(size) && size > 2 * 1024 * 1024) return { ok: false, error: 'File too large.' }
+  if (Number.isFinite(size) && size > 2 * 1024 * 1024) return fail('tooLarge')
   audit('remote-open', safe)
   return { ok: true, content: res.output.slice(nl + 1) }
 }
 
 export async function remoteWrite(path: string, content: string): Promise<RemoteResult> {
-  if (!session) return { ok: false, error: 'Not connected.' }
+  if (!session) return fail('notConnected')
   if (session.policy.readOnly) {
     audit('readonly-blocked', `write ${path}`)
-    return { ok: false, error: 'You have view-only access to this workspace.' }
+    return fail('viewOnly')
   }
   const safe = remoteSafe(path)
-  if (!safe) return { ok: false, error: 'Path is outside the company workspace.' }
+  if (!safe) return fail('outside')
   const res = await sshRun(session.cfg, `sh -c 'cat > ${rq(safe)}'`, content)
-  if (res.code !== 0) return { ok: false, error: 'Save failed.' }
+  if (res.code !== 0) return fail('saveFailed')
   audit('remote-save', safe)
   return { ok: true }
 }
 
-export async function remoteExec(command: string, envPrefix = ''): Promise<{ ok: boolean; output: string }> {
-  if (!session) return { ok: false, output: 'Not connected.' }
+export async function remoteExec(command: string, envPrefix = ''): Promise<{ ok: boolean; output: string; said?: Said[] }> {
+  if (!session) return refuse('notConnected')
   if (session.policy.readOnly) {
     audit('readonly-blocked', `exec ${command}`)
-    return { ok: false, output: 'You have view-only access to this workspace.' }
+    return refuse('viewOnly')
   }
   const res = await sshRun(session.cfg, `sh -c 'cd ${rq(session.cfg.root)} && ${envPrefix}${command}'`, undefined, 120_000)
   audit('remote-exec', command)
@@ -208,9 +221,9 @@ let tunnelCounter = 0
  * inside Studio's own preview). Heuristic readiness: ssh exits quickly on a
  * refused forward, so a process still alive after ~1.5s is considered up.
  */
-export async function tunnelOpen(remotePort: number, localPort?: number): Promise<{ ok: boolean; error?: string; tunnel?: TunnelInfo }> {
-  if (!session) return { ok: false, error: 'Not connected.' }
-  if (!Number.isInteger(remotePort) || remotePort < 1 || remotePort > 65535) return { ok: false, error: 'Invalid port.' }
+export async function tunnelOpen(remotePort: number, localPort?: number): Promise<{ ok: boolean; error?: string; said?: Said[]; tunnel?: TunnelInfo }> {
+  if (!session) return fail('notConnected')
+  if (!Number.isInteger(remotePort) || remotePort < 1 || remotePort > 65535) return fail('badPort')
   const local = localPort ?? remotePort
   const cfg = session.cfg
   // Same argv discipline as sshRun: the two integers are validated above and the host/user/key
@@ -228,7 +241,7 @@ export async function tunnelOpen(remotePort: number, localPort?: number): Promis
     handle.done.then(() => true),
     new Promise<false>((r) => setTimeout(() => r(false), 1500))
   ])
-  if (failedEarly) return { ok: false, error: `Could not forward port ${remotePort} — is something already using ${local} locally?` }
+  if (failedEarly) return fail('portBusy', { port: remotePort, local })
 
   const id = ++tunnelCounter
   const info: TunnelInfo = { id, localPort: local, remotePort }

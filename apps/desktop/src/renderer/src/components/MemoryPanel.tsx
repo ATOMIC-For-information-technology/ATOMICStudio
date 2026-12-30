@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Icon } from './Icon'
+import { useTranslation } from '../i18n'
 import type { MemoryEntry, MemoryKind, MemoryStats } from '../../../shared/types'
 
 interface Props {
@@ -10,25 +11,20 @@ interface Props {
 }
 
 /** The kinds a person adds by hand, in the order they tend to think of them. */
-const KINDS: { id: MemoryKind; label: string }[] = [
-  { id: 'goal', label: 'Goal' },
-  { id: 'forbidden', label: 'Never do this' },
-  { id: 'business-rule', label: 'Business rule' },
-  { id: 'decision', label: 'Decision' },
-  { id: 'convention', label: 'Convention' },
-  { id: 'design-rule', label: 'Design rule' },
-  { id: 'file', label: 'Important file' },
-  { id: 'bug', label: 'Known bug' },
-  { id: 'debt', label: 'Tech debt' },
-  { id: 'pending', label: 'Pending work' },
-  { id: 'preference', label: 'Preference' },
-  { id: 'idea', label: 'Idea' }
+const KINDS: { id: MemoryKind }[] = [
+  { id: 'goal' },
+  { id: 'forbidden' },
+  { id: 'business-rule' },
+  { id: 'decision' },
+  { id: 'convention' },
+  { id: 'design-rule' },
+  { id: 'file' },
+  { id: 'bug' },
+  { id: 'debt' },
+  { id: 'pending' },
+  { id: 'preference' },
+  { id: 'idea' }
 ]
-
-const LABEL: Record<MemoryKind, string> = {
-  ...(Object.fromEntries(KINDS.map((k) => [k.id, k.label])) as Record<MemoryKind, string>),
-  'ai-decision': 'AI decision'
-}
 
 /** Kinds that are always sent to the AI, whatever the task — worth showing, so the list isn't a guess. */
 const ALWAYS: MemoryKind[] = ['forbidden', 'business-rule']
@@ -41,6 +37,8 @@ const ALWAYS: MemoryKind[] = ['forbidden', 'business-rule']
  * load**, via the preview box — the same retrieval the agent runs, not an approximation of it.
  */
 export function MemoryPanel({ projectPath, onMsg, showFilter = false }: Props): React.JSX.Element {
+  const { t, tf, tn, tr, codeDir } = useTranslation()
+  const kindName = (k: MemoryKind): string => t(`insight.memory.kind.${k}`)
   const [entries, setEntries] = useState<MemoryEntry[]>([])
   const [stats, setStats] = useState<MemoryStats | null>(null)
   const [kind, setKind] = useState<MemoryKind>('goal')
@@ -73,47 +71,47 @@ export function MemoryPanel({ projectPath, onMsg, showFilter = false }: Props): 
   }, [refresh])
 
   const add = useCallback(async () => {
-    const t = text.trim()
-    if (!t) return
-    const saved = await window.studio.memoryAdd(projectPath, { kind, text: t })
+    const typed = text.trim()
+    if (!typed) return
+    const saved = await window.studio.memoryAdd(projectPath, { kind, text: typed })
     setText('')
-    if (!saved) onMsg('err', 'That memory was empty.')
+    if (!saved) onMsg('err', t('insight.memory.wasEmpty'))
     void refresh()
-  }, [projectPath, kind, text, onMsg, refresh])
+  }, [projectPath, kind, text, onMsg, refresh, tr])
 
   return (
     <div className="memory-panel">
       <div className="settings-subhead">
-        Project memory
-        {stats && <span className="muted small"> · {stats.total} items{stats.stale ? ` · ${stats.stale} stale` : ''}</span>}
+        {t('insight.memory.title')}
+        {stats && <span className="muted small"> · {tn('insight.memory.items', stats.total)}{stats.stale ? ` · ${tn('insight.memory.staleCount', stats.stale)}` : ''}</span>}
       </div>
       <p className="muted small">
-        What this project knows — goals, rules, decisions, things never to do. The AI loads the
-        relevant parts before every task, so you don't have to explain them again.
+        {t('insight.memory.about')}
       </p>
 
       <div className="mem-add">
         <select className="text-input mem-kind" value={kind} onChange={(e) => setKind(e.target.value as MemoryKind)}>
           {KINDS.map((k) => (
             <option key={k.id} value={k.id}>
-              {k.label}
+              {kindName(k.id)}
             </option>
           ))}
         </select>
         <input
           className="text-input"
-          placeholder="e.g. Never change prices without an approval record"
+          placeholder={t('insight.memory.placeholder')}
+          dir={codeDir ? 'auto' : undefined}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && void add()}
         />
         <button className="btn btn-sm btn-primary" onClick={() => void add()} disabled={!text.trim()}>
-          Remember
+          {t('insight.memory.remember')}
         </button>
       </div>
 
       {stats && (
-        <label className="settings-toggle" title={`Writes ATOMIC-MEMORY.md into ${projectPath}`}>
+        <label className="settings-toggle" title={tf('insight.memory.syncTitle', { path: tr.ltr(projectPath) })}>
           <input
             type="checkbox"
             checked={stats.syncToProject}
@@ -122,22 +120,22 @@ export function MemoryPanel({ projectPath, onMsg, showFilter = false }: Props): 
               onMsg(
                 'ok',
                 e.target.checked
-                  ? 'ATOMIC-MEMORY.md now lives in your project — commit it and your team shares this memory.'
-                  : 'Studio will stop writing ATOMIC-MEMORY.md. The file already there is left alone.'
+                  ? t('insight.memory.syncOn')
+                  : t('insight.memory.syncOff')
               )
               void refresh()
             }}
           />
           <span>
-            Keep a copy in the project (<code>ATOMIC-MEMORY.md</code>) so it travels with your code
+            {t('insight.memory.syncBefore')}<code dir={codeDir}>ATOMIC-MEMORY.md</code>{t('insight.memory.syncAfter')}
           </span>
         </label>
       )}
 
       {showFilter && entries.length > 0 && (
-        <div className="mem-filters" role="group" aria-label="Filter memory by kind">
+        <div className="mem-filters" role="group" aria-label={t('insight.memory.filter')}>
           <button type="button" className={`btn btn-sm ${only === 'all' ? 'toggled' : ''}`} aria-pressed={only === 'all'} onClick={() => setOnly('all')}>
-            All ({entries.length})
+            {t('insight.memory.all')} ({entries.length})
           </button>
           {KINDS.filter((k) => entries.some((e) => e.kind === k.id)).map((k) => (
             <button
@@ -147,57 +145,58 @@ export function MemoryPanel({ projectPath, onMsg, showFilter = false }: Props): 
               aria-pressed={only === k.id}
               onClick={() => setOnly(only === k.id ? 'all' : k.id)}
             >
-              {k.label} ({entries.filter((e) => e.kind === k.id).length})
+              {kindName(k.id)} ({entries.filter((e) => e.kind === k.id).length})
             </button>
           ))}
         </div>
       )}
-      {entries.length === 0 && <p className="muted small">Nothing remembered yet.</p>}
+      {entries.length === 0 && <p className="muted small">{t('insight.memory.empty')}</p>}
       {entries.length > 0 && entries.filter((e) => only === 'all' || e.kind === only).length === 0 && (
-        <p className="muted small">Nothing of that kind yet.</p>
+        <p className="muted small">{t('insight.memory.emptyKind')}</p>
       )}
       {entries.filter((e) => only === 'all' || e.kind === only).map((e) => (
         <div key={e.id} className={`debt-row mem-row ${e.stale ? 'mem-stale' : ''}`}>
-          <span className={`ws-badge mem-${e.kind}`}>{LABEL[e.kind] ?? e.kind}</span>
+          <span className={`ws-badge mem-${e.kind}`}>{kindName(e.kind)}</span>
           <span className="debt-detail" title={e.text}>
-            {e.text}
+            {codeDir ? <bdi>{e.text}</bdi> : e.text}
             {e.source === 'agent' && (
-              <span className="ws-badge mem-by-ai" title="Written by the AI while it worked">
-                <Icon name="robot" size={10} /> AI
+              <span className="ws-badge mem-by-ai" title={t('insight.memory.byAiTitle')}>
+                <Icon name="robot" size={10} /> {t('insight.memory.byAi')}
               </span>
             )}
-            {ALWAYS.includes(e.kind) && <span className="muted small mem-always"> · always sent</span>}
-            {e.stale && <span className="muted small"> · a file this mentions is gone</span>}
+            {ALWAYS.includes(e.kind) && <span className="muted small mem-always"> · {t('insight.memory.always')}</span>}
+            {e.stale && <span className="muted small"> · {t('insight.memory.gone')}</span>}
           </span>
           <button
             className="btn btn-sm"
-            title={e.pinned ? 'Stop always sending this' : 'Always send this to the AI'}
+            title={e.pinned ? t('insight.memory.unpinTitle') : t('insight.memory.pinTitle')}
             onClick={async () => {
               await window.studio.memoryPin(projectPath, e.id, !e.pinned)
               void refresh()
             }}
           >
-            {e.pinned ? 'Unpin' : 'Pin'}
+            {e.pinned ? t('insight.memory.unpin') : t('insight.memory.pin')}
           </button>
           <button
             className="btn btn-sm"
-            title="Forget this"
+            title={t('insight.memory.forgetTitle')}
             onClick={async () => {
               await window.studio.memoryForget(projectPath, e.id)
               void refresh()
             }}
           >
-            Forget
+            {t('insight.memory.forget')}
           </button>
         </div>
       ))}
 
       {/* The honest version of "trust me, it's using your memory": run the real retrieval. */}
-      <div className="settings-subhead">What would the AI load?</div>
+      <div className="settings-subhead">{t('insight.memory.whatLoads')}</div>
       <div className="mem-add">
         <input
           className="text-input"
-          placeholder="Type a task, e.g. add a discount field to checkout"
+          placeholder={t('insight.memory.taskPlaceholder')}
+          dir={codeDir ? 'auto' : undefined}
           value={task}
           onChange={(e) => setTask(e.target.value)}
           onKeyDown={async (e) => {
@@ -209,22 +208,21 @@ export function MemoryPanel({ projectPath, onMsg, showFilter = false }: Props): 
           disabled={!task.trim()}
           onClick={async () => setPreview(await window.studio.memoryPreview(projectPath, task))}
         >
-          Preview
+          {t('insight.memory.preview')}
         </button>
       </div>
       {preview && (
         <div className="mem-preview">
-          {preview.entries.length === 0 && <p className="muted small">Nothing would be loaded for that task.</p>}
+          {preview.entries.length === 0 && <p className="muted small">{t('insight.memory.previewEmpty')}</p>}
           {preview.entries.map((e) => (
             <div key={e.id} className="mem-preview-row">
-              <span className={`ws-badge mem-${e.kind}`}>{LABEL[e.kind] ?? e.kind}</span>
-              <span className="debt-detail">{e.text}</span>
+              <span className={`ws-badge mem-${e.kind}`}>{kindName(e.kind)}</span>
+              <span className="debt-detail" dir={codeDir ? 'auto' : undefined}>{e.text}</span>
             </div>
           ))}
           {preview.omitted > 0 && (
             <p className="muted small">
-              {preview.omitted} more didn&apos;t fit — memory is capped on purpose so it can never bloat the AI&apos;s
-              context.
+              {tn('insight.memory.omitted', preview.omitted)}
             </p>
           )}
         </div>

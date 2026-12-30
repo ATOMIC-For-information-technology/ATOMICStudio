@@ -4,6 +4,7 @@ import { InsightOverview } from './insight-overview'
 import { InsightReview } from './insight-review'
 import { InsightCodeMap } from './insight-codemap'
 import { InsightMemory } from './insight-memory'
+import { PublishCard } from './PublishCard'
 import { useInsightData } from './use-insight-data'
 import { deriveArchView, deriveChecks, deriveHealth, deriveVerdict, goTarget, hasReviewResults } from './derive'
 import { buildActionPlan, buildShipReadiness } from '../../../../shared/actionplan'
@@ -12,6 +13,7 @@ import { workSafety } from '../../../../shared/worksafety'
 import type { ActionItem, ActionSignals, FixVerification } from '../../../../shared/actionplan'
 import type { DiffLine } from '../../../../shared/types'
 import type { InsightDest } from './types'
+import { useTranslation } from '../../i18n'
 
 export interface InsightViewProps {
   projectPath: string
@@ -47,12 +49,7 @@ export interface InsightViewProps {
   onMsg: (type: 'ok' | 'err', text: string) => void
 }
 
-const ALL: { id: InsightDest; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'review', label: 'Review' },
-  { id: 'codemap', label: 'Code Map' },
-  { id: 'memory', label: 'Memory' }
-]
+const ALL: InsightDest[] = ['overview', 'review', 'codemap', 'memory']
 
 /**
  * Insight, as a workspace view rather than a drawer.
@@ -73,8 +70,9 @@ const ALL: { id: InsightDest; label: string }[] = [
  * save action on a screen with nothing to save.
  */
 export function InsightView(props: InsightViewProps): React.JSX.Element {
+  const { t, tr, dir, locale } = useTranslation()
   const [dest, setDest] = useState<InsightDest>('overview')
-  const destinations = props.advanced ? ALL : ALL.filter((d) => d.id === 'overview' || d.id === 'review')
+  const destinations = (props.advanced ? ALL : ALL.filter((id) => id === 'overview' || id === 'review')).map((id) => ({ id, label: t(`insight.dest.${id}`) }))
   // A mode switch must never strand the view on a destination that mode does not have.
   const active = destinations.some((d) => d.id === dest) ? dest : 'overview'
 
@@ -126,13 +124,13 @@ export function InsightView(props: InsightViewProps): React.JSX.Element {
     [insight, data.review.security.data, data.review.design.data, data.codemap.drift.data, data.review.dependency.data]
   )
 
-  const plan = useMemo(() => buildActionPlan(signals), [signals])
-  const ship = useMemo(() => buildShipReadiness(plan, signals), [plan, signals])
+  const plan = useMemo(() => buildActionPlan(signals, tr), [signals, tr])
+  const ship = useMemo(() => buildShipReadiness(plan, signals, tr), [plan, signals, tr])
   const passport = useMemo(() => buildPassport(data.overview.brain.data), [data.overview.brain.data])
   const checkup = useMemo(() => settingsCheckup(data.overview.brain.data?.envVars ?? []), [data.overview.brain.data])
-  const ws = useMemo(() => (data.overview.safety.data ? workSafety(data.overview.safety.data.input) : null), [data.overview.safety.data])
-  const checks = useMemo(() => deriveChecks(data.review), [data.review])
-  const verdict = useMemo(() => deriveVerdict({ ws, ship, plan, checks }), [ws, ship, plan, checks])
+  const ws = useMemo(() => (data.overview.safety.data ? workSafety(data.overview.safety.data.input, tr) : null), [data.overview.safety.data, tr])
+  const checks = useMemo(() => deriveChecks(data.review, tr), [data.review, tr])
+  const verdict = useMemo(() => deriveVerdict({ ws, ship, plan, checks }, tr), [ws, ship, plan, checks, tr])
 
   /**
    * "Go" on an action row: show the reader the evidence behind the item.
@@ -143,10 +141,10 @@ export function InsightView(props: InsightViewProps): React.JSX.Element {
    * editor to open into.
    */
   const onGo = (item: ActionItem): void => {
-    const t = goTarget(item)
-    if (!t) return
-    if ('file' in t && props.canOpenFiles) props.onOpenFile(t.file)
-    else if ('dest' in t) setDest(t.dest)
+    const to = goTarget(item)
+    if (!to) return
+    if ('file' in to && props.canOpenFiles) props.onOpenFile(to.file)
+    else if ('dest' in to) setDest(to.dest)
     else setDest('review')
   }
 
@@ -159,7 +157,7 @@ export function InsightView(props: InsightViewProps): React.JSX.Element {
   }
 
   return (
-    <div className="iv" role="region" aria-label="Insight">
+    <div className="iv" role="region" aria-label={t('insight.title')} dir={dir} lang={locale}>
       <InsightHeader
         projectName={props.projectName}
         lastAt={data.lastAt}
@@ -202,12 +200,13 @@ export function InsightView(props: InsightViewProps): React.JSX.Element {
                 const c = navigator.clipboard
                 // Only claim "Copied" when a clipboard actually exists — never a false confirmation.
                 if (c) {
-                  void c.writeText(buildHandoff(passport, plan)).catch(() => {})
-                  props.onMsg('ok', 'Copied the handoff summary — paste it anywhere.')
-                } else props.onMsg('err', 'Copy is unavailable here — select the text manually.')
+                  void c.writeText(buildHandoff(passport, plan, tr)).catch(() => {})
+                  props.onMsg('ok', t('insight.copy.handoff'))
+                } else props.onMsg('err', t('insight.copy.unavailable'))
               }}
             />
           )}
+          {active === 'overview' && <PublishCard projectPath={props.projectPath} ship={ship} />}
           {active === 'review' && (
             <InsightReview
               projectPath={props.projectPath}
@@ -230,8 +229,8 @@ export function InsightView(props: InsightViewProps): React.JSX.Element {
                 // Only claim "Copied" when a clipboard actually exists — never a false confirmation.
                 if (c) {
                   void c.writeText(text).catch(() => {})
-                  props.onMsg('ok', 'Copied.')
-                } else props.onMsg('err', 'Copy is unavailable here — select the text manually.')
+                  props.onMsg('ok', t('insight.copy.done'))
+                } else props.onMsg('err', t('insight.copy.unavailable'))
               }}
             />
           )}

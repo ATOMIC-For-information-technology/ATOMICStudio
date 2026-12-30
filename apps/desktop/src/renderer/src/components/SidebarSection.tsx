@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useId } from 'react'
 import { Icon } from './Icon'
 
 interface Props {
@@ -23,7 +23,7 @@ interface Props {
  * between two glyphs — one concept, one mark.
  */
 export function SidebarSection({ title, open, onToggle, count, actions, children }: Props): React.JSX.Element {
-  const bodyId = `sb-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+  const bodyId = useId() // not built from the title: an Arabic title has no a–z to build it from
   return (
     <>
       {/* The header row is a <div> only so the action buttons can live inside it without nesting a

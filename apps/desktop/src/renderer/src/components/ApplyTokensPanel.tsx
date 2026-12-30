@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { Icon } from './Icon'
+import { useTranslation, type Translator } from '../i18n'
 import type { DesignReview, DiffLine, TokenApplyPlan } from '../../../shared/types'
 import { extractTokens } from '../../../shared/design-tokens'
 
@@ -19,13 +20,16 @@ interface Props {
  * files under one checkpoint (revert in one click via Time-Machine / Undo).
  */
 export function ApplyTokensPanel({ design, projectPath, onApplied }: Props): React.JSX.Element | null {
+  const { t, tf, tn, tr, codeDir } = useTranslation()
+  /* Arabic text gets its own right-to-left direction; in English nothing is added. */
+  const textDir = codeDir ? ('rtl' as const) : undefined
   const tok = useMemo(() => extractTokens(design), [design])
   const [plans, setPlans] = useState<TokenApplyPlan[] | null>(null)
   const [checked, setChecked] = useState<Record<string, boolean>>({})
   const [target, setTarget] = useState('')
   const [openDiff, setOpenDiff] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<string | null>(null)
+  const [result, setResult] = useState<((tr: Translator) => string) | null>(null)
 
   if (!tok.tokens.length) return null
 
@@ -53,11 +57,11 @@ export function ApplyTokensPanel({ design, projectPath, onApplied }: Props): Rea
       setBusy(false)
     }
     if (res.ok) {
-      setResult(`Applied to ${res.filesWritten} file${res.filesWritten === 1 ? '' : 's'} — undo in one click.`)
+      setResult(() => (l: Translator) => l.tn('review.tokens.applied', res.filesWritten))
       setPlans(null)
       onApplied([...files, target || 'tokens.css'])
     } else {
-      setResult(`Apply failed: ${res.error ?? 'unknown error'}`)
+      setResult(() => (l: Translator) => l.tf('review.tokens.failed', { error: res.error ? l.ltr(res.error) : l.t('review.tokens.unknownError') }))
     }
   }
 
@@ -66,33 +70,33 @@ export function ApplyTokensPanel({ design, projectPath, onApplied }: Props): Rea
   return (
     <div className="design-tokens">
       <div className="git-row">
-        <span className="muted small">Suggested tokens ({tok.tokens.length}) — adopt these to stop hardcoding colors:</span>
+        <span className="muted small" dir={textDir}>{tf('review.tokens.intro', { n: tok.tokens.length })}</span>
         <span className="spacer" />
-        <button className="btn btn-sm" title="Copy the :root tokens block" onClick={() => { const c = navigator.clipboard; if (c) void c.writeText(tok.css).catch(() => {}) }}>Extract tokens</button>
-        <button className="btn btn-sm btn-primary" disabled={busy} title="Preview which files would change" onClick={() => void preview()}>Preview apply</button>
+        <button className="btn btn-sm" title={t('review.tokens.extractTitle')} onClick={() => { const c = navigator.clipboard; if (c) void c.writeText(tok.css).catch(() => {}) }}>{t('review.tokens.extract')}</button>
+        <button className="btn btn-sm btn-primary" disabled={busy} title={t('review.tokens.previewTitle')} onClick={() => void preview()}>{t('review.tokens.preview')}</button>
       </div>
-      <pre className="token-block">{tok.css}</pre>
+      <pre className="token-block" dir={codeDir}>{tok.css}</pre>
 
-      {result && <div className="apply-result muted small">{result}</div>}
+      {result && <div className="apply-result muted small" dir={textDir}>{result(tr)}</div>}
 
       {plans && (
         <div className="apply-preview">
           {plans.length === 0 ? (
-            <div className="muted small">No hardcoded hex colors to replace in the stylesheets.</div>
+            <div className="muted small" dir={textDir}>{t('review.tokens.none')}</div>
           ) : (
             <>
-              <div className="settings-subhead">Preview — {plans.length} file{plans.length === 1 ? '' : 's'}, {totalReplacements} replacement{totalReplacements === 1 ? '' : 's'}</div>
+              <div className="settings-subhead" dir={textDir}>{tf('review.tokens.previewHead', { files: tn('count.files', plans.length), replacements: tn('review.tokens.replacements', totalReplacements) })}</div>
               {plans.map((p) => (
                 <React.Fragment key={p.file}>
                   <div className="debt-row apply-row">
                     <label className="apply-check">
                       <input type="checkbox" checked={!!checked[p.file]} onChange={(e) => setChecked((c) => ({ ...c, [p.file]: e.target.checked }))} />
                     </label>
-                    <span className="debt-detail apply-file"><b>{p.file}</b> <span className="muted small">— {p.replacements} replacement{p.replacements === 1 ? '' : 's'}</span></span>
-                    <button className="btn btn-sm" onClick={() => setOpenDiff((d) => (d === p.file ? null : p.file))}><Icon name={openDiff === p.file ? 'chevron-down' : 'chevron-right'} size={11} /> Diff</button>
+                    <span className="debt-detail apply-file"><b dir={codeDir}>{p.file}</b> <span className="muted small" dir={textDir}>— {tn('review.tokens.replacements', p.replacements)}</span></span>
+                    <button className="btn btn-sm" onClick={() => setOpenDiff((d) => (d === p.file ? null : p.file))}><Icon name={openDiff === p.file ? 'chevron-down' : 'chevron-right'} size={11} /> {t('review.tokens.diff')}</button>
                   </div>
                   {openDiff === p.file && (
-                    <pre className="diff-body">
+                    <pre className="diff-body" dir={codeDir}>
                       {p.diff.map((l: DiffLine, k) => (
                         <div key={k} className={`dl dl-${l.kind}`}>
                           {l.kind === 'add' ? '+ ' : l.kind === 'del' ? '− ' : '  '}
@@ -104,15 +108,15 @@ export function ApplyTokensPanel({ design, projectPath, onApplied }: Props): Rea
                 </React.Fragment>
               ))}
               <div className="git-row apply-actions">
-                <label className="muted small">Add :root block to:
+                <label className="muted small" dir={textDir}>{t('review.tokens.target')}
                   <select className="text-input apply-target" value={target} onChange={(e) => setTarget(e.target.value)}>
                     {plans.map((p) => <option key={p.file} value={p.file}>{p.file}</option>)}
-                    <option value="tokens.css">tokens.css (new file)</option>
+                    <option value="tokens.css">{tf('review.tokens.newFile', { file: tr.ltr('tokens.css') })}</option>
                   </select>
                 </label>
                 <span className="spacer" />
-                <button className="btn btn-sm" disabled={busy} onClick={() => { setPlans(null); setOpenDiff(null) }}>Cancel</button>
-                <button className="btn btn-sm btn-primary" disabled={busy || totalReplacements === 0} title="Rewrite the opted-in files (one-click undo)" onClick={() => void apply()}>Apply tokens</button>
+                <button className="btn btn-sm" disabled={busy} onClick={() => { setPlans(null); setOpenDiff(null) }}>{t('review.tokens.cancel')}</button>
+                <button className="btn btn-sm btn-primary" disabled={busy || totalReplacements === 0} title={t('review.tokens.applyTitle')} onClick={() => void apply()}>{t('review.tokens.apply')}</button>
               </div>
             </>
           )}

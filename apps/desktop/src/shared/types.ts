@@ -131,6 +131,8 @@ export interface CatalogModel {
   name: string
   size: string
   useCase: string
+  /** The same sentence as `useCase`, sayable in the window's language. */
+  saidUseCase?: import('./say').Said[]
 }
 export interface ModelCatalogEntry extends CatalogModel {
   installed: boolean
@@ -325,6 +327,7 @@ export interface InstallResult {
   ok: boolean
   manifest?: ExtensionManifest
   error?: string
+  said?: import('./say').Said[]
 }
 
 /** One row in the curated registry. */
@@ -372,6 +375,7 @@ export interface SimulatorDevice {
 export interface SimulatorResult {
   ok: boolean
   error?: string
+  said?: import('./say').Said[]
 }
 
 export interface SimulatorScreenshotResult {
@@ -501,6 +505,7 @@ export interface DebtItem {
   kind: 'oversized' | 'dead' | 'untested' | 'todo'
   path: string
   detail: string
+  said?: import('./say').Said[]
 }
 
 export interface Usage {
@@ -550,15 +555,21 @@ export interface MetricSnapshot {
 }
 
 export interface SecurityFinding {
-  severity: 'critical' | 'high' | 'medium'
+  /** 'low' is a tidy-up NOTE (e.g. a junk folder .gitignore misses), never a security problem: it
+   * must not fail the gate, colour Ship-Readiness, or count in the Action Plan. */
+  severity: 'critical' | 'high' | 'medium' | 'low'
   file: string
   line: number
   message: string
+  /** What `message` says, language-neutral (shared/say.ts): names and counts, never a secret value. */
+  said?: import('./say').Said[]
 }
 
 export interface SecurityReport {
   ok: boolean
   verdict: string
+  /** The verdict without its coverage note: [the answer, the tidy-up line when there is one]. */
+  said?: import('./say').Said[]
   findings: SecurityFinding[]
   filesScanned: number
   /** How much of the project this scan actually read — a clean verdict is only as good as this. */
@@ -578,6 +589,7 @@ export interface DesignColor {
 export interface DesignReview {
   ok: boolean
   verdict: string
+  said?: import('./say').Said[]
   palette: DesignColor[]
   hardcodedColors: number
   tokensUsed: number
@@ -612,6 +624,8 @@ export type DiffLineKind = 'ctx' | 'add' | 'del' | 'fold'
 export interface DiffLine {
   kind: DiffLineKind
   text: string
+  /** The same sentence as a language-neutral note, when it is the app's own (shared/say.ts). */
+  said?: import('./say').Said[]
 }
 
 /** A pending file change proposed by the agent — nothing is on disk until Apply. */
@@ -801,11 +815,15 @@ export interface GitFileDiff {
   /** conflict mode: how many `<<<<<<<` hunks the file holds right now. */
   conflictHunks?: number
   error?: string
+  /** The same sentence as a language-neutral note, when it is the app's own (shared/say.ts). */
+  said?: import('./say').Said[]
 }
 
 export interface GitResult {
   ok: boolean
   error?: string
+  /** The app's OWN refusal as a language-neutral note. Absent when `error` is git's raw output. */
+  said?: import('./say').Said[]
 }
 
 /**
@@ -878,6 +896,8 @@ export interface PreflightStep {
   id: PreflightId
   ok: boolean
   detail: string
+  /** The same sentence as a language-neutral note, when it is the app's own (shared/say.ts). */
+  said?: import('./say').Said[]
 }
 
 export interface PreflightResult {
@@ -910,6 +930,8 @@ export interface PublishResult {
   url?: string
   pushed: boolean
   error?: string
+  /** The same sentence as a language-neutral note, when it is the app's own (shared/say.ts). */
+  said?: import('./say').Said[]
 }
 
 export interface GitServerInfo {
@@ -928,12 +950,14 @@ export interface GitServerInfo {
 export interface GitMergeResult {
   ok: boolean
   error?: string
+  said?: import('./say').Said[]
   conflicts: string[]
 }
 
 export interface GitStageResult {
   ok: boolean
   error?: string
+  said?: import('./say').Said[]
   staged: number
 }
 
@@ -1049,16 +1073,81 @@ export interface CrossRepoGraph {
 /** One Dependency Health finding — plain English, never a CVE/vulnerable/out-of-date claim. */
 export interface DependencyFinding {
   severity: 'high' | 'medium' | 'low'
-  kind: 'unpinned' | 'duplicate' | 'no-lockfile' | 'unused' | 'phantom' | 'typosquat' | 'heavyweight' | 'overlap'
+  /** 'license-copyleft' / 'license-missing' are ADVISORY notes read offline from node_modules — never install-breakers. */
+  kind: 'unpinned' | 'duplicate' | 'no-lockfile' | 'unused' | 'phantom' | 'typosquat' | 'heavyweight' | 'overlap' | 'license-copyleft' | 'license-missing'
   package: string
   message: string
+  said?: import('./say').Said[]
 }
 export interface DependencyReport {
   ok: boolean
   verdict: string
+  said?: import('./say').Said[]
   findings: DependencyFinding[]
   depCount: number
   hasLockfile: boolean
+  /** How many installed direct dependencies had their declared license read. null/undefined = packages
+   * aren't installed (no node_modules), so licenses were NOT checked — never read that as "all fine". */
+  licensesChecked?: number | null
+}
+
+// ---- Build metrics: opt-in bundle size check (main/buildmetrics.ts) ----
+/** The build output on disk at one moment. Sizes are bytes; paths are relative to `outputDir`. */
+export interface BundleSnapshot {
+  capturedAt: number
+  /** Which folder was measured, relative to the project (e.g. "dist"). */
+  outputDir: string
+  files: Record<string, number>
+  /** Everything except source maps. */
+  total: number
+  fileCount: number
+  /** Source maps are reported separately — a visitor never downloads them. */
+  sourceMapBytes: number
+  sourceMapCount: number
+  /** A file/depth cap was hit, so the totals are a lower bound. */
+  truncated: boolean
+  /** Newest modification time in the output folder, or null when unknown. */
+  builtAt: number | null
+  /** A source file is newer than the newest build file. */
+  stale: boolean
+  staleNote: string | null
+}
+export interface BundleFileChange {
+  path: string
+  before: number
+  after: number
+  delta: number
+  kind: 'added' | 'removed' | 'grew' | 'shrank'
+}
+export interface BundleDelta {
+  totalBefore: number
+  totalAfter: number
+  delta: number
+  /** Percent change to one decimal; null when there was nothing before. */
+  percent: number | null
+  added: BundleFileChange[]
+  removed: BundleFileChange[]
+  grew: BundleFileChange[]
+  shrank: BundleFileChange[]
+  /** The largest changes of any kind, biggest first. */
+  top: BundleFileChange[]
+  /** One plain-English sentence, e.g. "Your app got 12 KB bigger (3%)". */
+  headline: string
+}
+export interface BundleMeasure {
+  /** Set when nothing could be measured (e.g. "no build output yet"). */
+  error?: string
+  said?: import('./say').Said[]
+  snapshot: BundleSnapshot | null
+  /** Compared with the previous different measurement; null on the first check. */
+  delta: BundleDelta | null
+  previousAt: number | null
+  /** Either measurement hit a cap, so a difference may not be real. */
+  partial: boolean
+  /** Every output folder that holds a build right now, in the order they are tried. More than one = the person can pick. */
+  candidates?: string[]
+  /** The folder the person picked for this project (remembered), or null when Studio is choosing. */
+  chosenDir?: string | null
 }
 
 /** Blast Radius — how LOAD-BEARING a staged file is (the counterpart to AI Confidence). */
@@ -1071,8 +1160,13 @@ export interface BlastRadius {
   band: 'low' | 'medium' | 'high'
   /** Plain-English risk sentence for a non-coder. */
   summary: string
+  said?: import('./say').Said[]
   /** The graph hit a cap, or the file isn't indexed yet — the number is a floor, not exact. */
   partial: boolean
+  /** Git churn for this file (recent history), when git is available and the file appears in it. */
+  churn?: { commits: number; churn: number }
+  /** True when the file is BOTH relied on by other files AND frequently changed — the summary says so. */
+  busy?: boolean
 }
 
 /** Apply-time "this change adds what looks like a secret" guard for a staged edit (Wave 16).
@@ -1081,6 +1175,7 @@ export interface StagedSecretGuard {
   count: number
   severity: 'critical' | 'high' | 'medium'
   message: string
+  said?: import('./say').Said[]
 }
 
 /** Apply-time "this file is your app's plumbing" advisory for a staged path (Wave 16). */
@@ -1091,6 +1186,9 @@ export interface ConfigAdvisory {
   label: string
   /** Plain-English why-it-matters sentence for a non-coder. */
   why: string
+  /** The label and the reason, language-neutral (shared/say.ts). */
+  saidLabel?: import('./say').Said[]
+  saidWhy?: import('./say').Said[]
 }
 
 /** One file in an Auto-Context Pack, with why it's relevant. */
@@ -1248,6 +1346,7 @@ export interface IdentityStatus {
   identity: Identity | null
   /** Set when the last attempt failed. Phrased for a human, never a raw fetch error. */
   error?: string
+  said?: import('./say').Said[]
 }
 
 /**
@@ -1263,23 +1362,27 @@ export interface DeviceLoginPrompt {
   verificationUriComplete?: string
   expiresInSec?: number
   error?: string
+  said?: import('./say').Said[]
 }
 
 export interface IdentityResult {
   ok: boolean
   identity?: Identity
   error?: string
+  said?: import('./say').Said[]
 }
 
 export interface RemoteResult {
   ok: boolean
   error?: string
+  said?: import('./say').Said[]
 }
 
 export interface RemoteReadResult {
   ok: boolean
   content?: string
   error?: string
+  said?: import('./say').Said[]
 }
 
 export interface RemoteDirEntry {
@@ -1360,6 +1463,7 @@ export interface WsCloudCreateRequest {
 export interface WsResult {
   ok: boolean
   error?: string
+  said?: import('./say').Said[]
   workspace?: Workspace
 }
 
@@ -1374,11 +1478,13 @@ export interface WsHealth {
   node?: boolean
   npm?: boolean
   error?: string
+  said?: import('./say').Said[]
 }
 
 export interface WsOpenResult {
   ok: boolean
   error?: string
+  said?: import('./say').Said[]
   remote?: RemoteState
   manifest?: WorkspaceManifest | null
   /** True when a suspended cloud workspace was auto-woken. */
@@ -1403,7 +1509,7 @@ export interface StudioApi {
   newWindow: () => Promise<void>
   indexSearch: (root: string, query: string) => Promise<IndexHit[]>
   dockerInfo: (projectPath: string) => Promise<{ composeFile: string | null; available: boolean }>
-  dockerCompose: (projectPath: string, action: 'up' | 'down' | 'ps') => Promise<{ ok: boolean; output: string }>
+  dockerCompose: (projectPath: string, action: 'up' | 'down' | 'ps') => Promise<{ ok: boolean; output: string; said?: import('./say').Said[] }>
   // Wave 1 — AI-native OS features
   projectInsight: (root: string) => Promise<ProjectInsight>
   // Wave 3 — Project Brain
@@ -1414,7 +1520,7 @@ export interface StudioApi {
   configGuard: (paths: string[]) => Promise<Record<string, ConfigAdvisory>>
   scanStagedSecrets: () => Promise<Record<string, StagedSecretGuard>>
   explainProject: (root: string, provider: string, model?: string) => Promise<{ ok: boolean; text?: string; insight?: ProjectInsight; error?: string }>
-  draftGitText: (kind: 'commit' | 'pr' | 'release', projectPath: string, provider: string, model?: string) => Promise<{ ok: boolean; text?: string; error?: string }>
+  draftGitText: (kind: 'commit' | 'pr' | 'release', projectPath: string, provider: string, model?: string) => Promise<{ ok: boolean; text?: string; error?: string; said?: import('./say').Said[] }>
   explainOutput: (output: string, provider: string, model?: string) => Promise<{ ok: boolean; text?: string; error?: string }>
   // Wave 2 — named guarantees
   getUsage: () => Promise<Usage>
@@ -1423,14 +1529,14 @@ export interface StudioApi {
 
   // Media generation — the client's own subscription/API, never ATOMIC's
   mediaProviders: () => Promise<MediaProviderInfo[]>
-  mediaGenerate: (req: MediaGenerateRequest) => Promise<{ ok: boolean; receipt?: MediaReceipt; error?: string }>
+  mediaGenerate: (req: MediaGenerateRequest) => Promise<{ ok: boolean; receipt?: MediaReceipt; error?: string; said?: import('./say').Said[] }>
   mediaList: (projectPath: string) => Promise<MediaReceipt[]>
-  mediaDelete: (projectPath: string, file: string) => Promise<{ ok: boolean; error?: string }>
+  mediaDelete: (projectPath: string, file: string) => Promise<{ ok: boolean; error?: string; said?: import('./say').Said[] }>
   mediaDataUrl: (projectPath: string, file: string) => Promise<{ ok: boolean; dataUrl?: string; error?: string }>
   mediaUsage: () => Promise<MediaUsage>
   mediaSetCap: (usd: number) => Promise<void>
   /** Progress notes while a long video render runs, so the UI is never a silent spinner. */
-  onMediaProgress: (cb: (ev: { note: string }) => void) => () => void
+  onMediaProgress: (cb: (ev: { note: string; said?: import('./say').Said[] }) => void) => () => void
   undoCheckpoints: () => Promise<{ id: string; label: string; ts: number }[]>
   restoreCheckpoint: (id: string) => Promise<{ ok: boolean; restored: string[]; canUndo: boolean }>
   ledgerList: (project: string) => Promise<LedgerEntry[]>
@@ -1459,10 +1565,16 @@ export interface StudioApi {
   securityScan: (project: string) => Promise<SecurityReport>
   /** Offline health audit of package.json + lockfile (unpinned/duplicate/unused/phantom/lockfile). */
   dependencyAudit: (project: string) => Promise<DependencyReport>
+  /** Opt-in: measure the build output already on disk and compare with the last check. Never builds. */
+  measureBundle: (root: string) => Promise<BundleMeasure>
+  /** Remember which output folder is "the app" for this project (null = let Studio choose). */
+  setBundleOutput: (root: string, outputDir: string | null) => Promise<{ ok: boolean; error?: string; said?: import('./say').Said[] }>
   /** Scaffold a deterministic *.test.<ext> skeleton for a source file (written + undoable). */
-  generateTests: (root: string, srcRel: string) => Promise<{ ok: boolean; path?: string; error?: string }>
+  generateTests: (root: string, srcRel: string) => Promise<{ ok: boolean; path?: string; error?: string; said?: import('./say').Said[] }>
   /** "How do I run this?" preflight — install/env/db/start checklist with copy commands. */
   runbook: (root: string) => Promise<import('./runbook').Runbook>
+  /** "Publish my app" — a read-only plan of how this project can go online. Never publishes, never runs a command. */
+  publishPlan: (root: string) => Promise<import('./publish').AppPublishPlan>
   complianceExport: (project: string) => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>
   startDevServer: (projectPath: string) => Promise<void>
   stopDevServer: () => Promise<void>
@@ -1485,17 +1597,17 @@ export interface StudioApi {
   undoDiff: (stackIndex: number) => Promise<DiffLine[]>
 
   // AI provider key management (stored encrypted in the OS keychain)
-  setApiKey: (provider: string, key: string) => Promise<{ ok: boolean; error?: string }>
+  setApiKey: (provider: string, key: string) => Promise<{ ok: boolean; error?: string; said?: import('./say').Said[] }>
   /** 'unreadable' means saved keys exist but this Mac will not unlock them — never say "no key" then. */
   vaultStatus: () => Promise<'ok' | 'empty' | 'unreadable'>
   hasApiKey: (provider: string) => Promise<boolean>
   listProviders: () => Promise<ProviderInfo[]>
   modelCatalog: () => Promise<ModelCatalog>
   /** The live OpenCode Zen model catalog (free + paid) — a plain HTTPS call, not the opencode CLI. */
-  opencodeModels: () => Promise<{ ok: true; models: { id: string; free: boolean }[] } | { ok: false; error: string }>
+  opencodeModels: () => Promise<{ ok: true; models: { id: string; free: boolean }[] } | { ok: false; error: string; said?: import('./say').Said[] }>
   modelPull: (name: string) => Promise<TermStartResult>
   /** Real terminal sessions (pseudo-terminal). Separate from termRun, which the agent uses. */
-  ptyStart: (cwd: string, cols: number, rows: number) => Promise<{ ok: boolean; id?: number; error?: string }>
+  ptyStart: (cwd: string, cols: number, rows: number) => Promise<{ ok: boolean; id?: number; error?: string; said?: import('./say').Said[] }>
   ptyWrite: (id: number, data: string) => Promise<void>
   ptyResize: (id: number, cols: number, rows: number) => Promise<void>
   ptyKill: (id: number) => Promise<void>
@@ -1516,7 +1628,7 @@ export interface StudioApi {
   /** Turn on (or off) keeping ATOMIC-MEMORY.md inside the project folder. */
   memorySetSync: (project: string, on: boolean) => Promise<void>
   connectorList: () => Promise<ConnectorInfo[]>
-  connectorSetEnabled: (id: string, enabled: boolean) => Promise<{ ok: boolean; tools?: ConnectorTool[]; error?: string }>
+  connectorSetEnabled: (id: string, enabled: boolean) => Promise<{ ok: boolean; tools?: ConnectorTool[]; error?: string; said?: import('./say').Said[] }>
   connectorApproveTool: (id: string, tool: string, approved: boolean) => Promise<void>
   connectorRemove: (id: string) => Promise<void>
   /** Installing extensions: from a folder already on disk, or cloned from an https repo. */
@@ -1524,7 +1636,7 @@ export interface StudioApi {
   extensionInstallFolder: () => Promise<InstallResult>
   extensionInstallGit: (url: string) => Promise<InstallResult>
   extensionUninstall: (id: string) => Promise<InstallResult>
-  extensionRegistry: () => Promise<{ ok: boolean; entries: RegistryEntry[]; error?: string }>
+  extensionRegistry: () => Promise<{ ok: boolean; entries: RegistryEntry[]; error?: string; said?: import('./say').Said[] }>
   /** Themes. `themeGet` returns the one in effect; `themeList` every one that exists. */
   themeList: () => Promise<Theme[]>
   themeGet: () => Promise<Theme>
@@ -1539,7 +1651,7 @@ export interface StudioApi {
   ) => () => void
   previewControlResult: (id: number, result: PreviewControlResult) => Promise<void>
   /** Push the state the menu renders (labels flip, items enable) — menus are static once built. */
-  menuState: (state: { hasProject?: boolean; previewRunning?: boolean; panelOpen?: boolean; agentOpen?: boolean }) => Promise<void>
+  menuState: (state: { hasProject?: boolean; previewRunning?: boolean; panelOpen?: boolean; agentOpen?: boolean; locale?: 'en' | 'ar' }) => Promise<void>
   /** Start Ollama's local server; resolves with the state it reached, never a bare boolean. */
   ollamaStart: () => Promise<OllamaState>
   /** Model pulls still running (name → term id), to rehydrate Settings after a reopen. */
@@ -1610,10 +1722,10 @@ export interface StudioApi {
   gitClone: (url: string, destDir: string, name?: string) => Promise<GitResult & { path?: string }>
   // Self-hosted git provisioning (2026-09-03)
   gitServerConfig: () => Promise<GitServerInfo>
-  gitServerSave: (server: GitServer) => Promise<{ ok: boolean; error?: string }>
+  gitServerSave: (server: GitServer) => Promise<{ ok: boolean; error?: string; said?: import('./say').Said[] }>
   gitServerTest: (server: GitServer) => Promise<PreflightResult>
   gitServerKey: () => Promise<{ path: string; publicKey: string; created: boolean }>
-  gitPublishPlan: (projectPath: string, name: string) => Promise<PublishPlan | { error: string }>
+  gitPublishPlan: (projectPath: string, name: string) => Promise<PublishPlan | { error: string; said?: import('./say').Said[] }>
   gitPublishRun: (projectPath: string, name: string) => Promise<PublishResult>
   gitMerge: (projectPath: string, branch: string) => Promise<GitMergeResult>
   gitMergeAbort: (projectPath: string) => Promise<GitResult>
@@ -1639,8 +1751,8 @@ export interface StudioApi {
   remoteList: (path: string) => Promise<RemoteDirEntry[]>
   remoteRead: (path: string) => Promise<RemoteReadResult>
   remoteWrite: (path: string, content: string) => Promise<RemoteResult>
-  remoteExec: (command: string) => Promise<{ ok: boolean; output: string }>
-  tunnelOpen: (remotePort: number, localPort?: number) => Promise<{ ok: boolean; error?: string; tunnel?: TunnelInfo }>
+  remoteExec: (command: string) => Promise<{ ok: boolean; output: string; said?: import('./say').Said[] }>
+  tunnelOpen: (remotePort: number, localPort?: number) => Promise<{ ok: boolean; error?: string; said?: import('./say').Said[]; tunnel?: TunnelInfo }>
   tunnelList: () => Promise<TunnelInfo[]>
   tunnelClose: (id: number) => Promise<void>
   auditEvent: (event: string, detail: string) => Promise<void>
@@ -1660,15 +1772,15 @@ export interface StudioApi {
   wsSecretsSet: (id: string, secrets: Record<string, string>) => Promise<void>
   wsSecretNames: (id: string) => Promise<string[]>
   /** Run a command in the workspace with its secrets injected as env vars. */
-  wsExec: (id: string, command: string) => Promise<{ ok: boolean; output: string }>
+  wsExec: (id: string, command: string) => Promise<{ ok: boolean; output: string; said?: import('./say').Said[] }>
   wsSnapshot: (id: string, name: string, description?: string) => Promise<WsResult>
   wsSnapshots: (id: string) => Promise<WsSnapshotInfo[]>
   wsRestore: (id: string, snapshotId: string) => Promise<WsResult>
 
   // Phase 3 — team, billing touchpoint, enterprise policy
   wsTeamList: () => Promise<TeamMember[]>
-  wsTeamInvite: (name: string, role: 'editor' | 'viewer') => Promise<{ ok: boolean; token?: string; error?: string }>
-  wsTeamRevoke: (name: string) => Promise<{ ok: boolean; error?: string }>
+  wsTeamInvite: (name: string, role: 'editor' | 'viewer') => Promise<{ ok: boolean; token?: string; error?: string; said?: import('./say').Said[] }>
+  wsTeamRevoke: (name: string) => Promise<{ ok: boolean; error?: string; said?: import('./say').Said[] }>
   wsCloudRole: () => Promise<string | null>
   wsSubscribeInfo: () => Promise<{ link: string | null; price: string } | null>
   openExternal: (url: string) => Promise<void>

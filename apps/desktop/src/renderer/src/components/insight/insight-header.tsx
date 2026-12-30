@@ -1,6 +1,7 @@
 import React from 'react'
 import { Icon } from '../Icon'
 import type { InsightDest } from './types'
+import { useTranslation, type Translator } from '../../i18n'
 
 interface Props {
   projectName: string
@@ -15,13 +16,13 @@ interface Props {
   onClose: () => void
 }
 
-function ago(ts: number): string {
+function ago(ts: number, tr: Translator): string {
   const s = Math.max(0, Math.floor((Date.now() - ts) / 1000))
-  if (s < 45) return 'just now'
+  if (s < 45) return tr.t('insight.ago.now')
   const m = Math.floor(s / 60)
-  if (m < 60) return `${m}m ago`
+  if (m < 60) return tr.tn('insight.header.minutes', m)
   const h = Math.floor(m / 60)
-  return h < 24 ? `${h}h ago` : `${Math.floor(h / 24)}d ago`
+  return h < 24 ? tr.tn('insight.header.hours', h) : tr.tn('insight.header.days', Math.floor(h / 24))
 }
 
 /**
@@ -32,13 +33,14 @@ function ago(ts: number): string {
  * bottom panel's strip and the editor's, so one keyboard rule covers every tab bar in the app.
  */
 export function InsightHeader({ projectName, lastAt, busy, dest, destinations, onDest, onRefresh, onClose }: Props): React.JSX.Element {
+  const { t, tf, tr, dir, codeDir } = useTranslation()
   const move = (e: React.KeyboardEvent, i: number): void => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return
     e.preventDefault()
     const to =
       e.key === 'Home' ? 0
         : e.key === 'End' ? destinations.length - 1
-          : (i + (e.key === 'ArrowRight' ? 1 : -1) + destinations.length) % destinations.length
+          : (i + ((e.key === 'ArrowRight') === (dir === 'ltr') ? 1 : -1) + destinations.length) % destinations.length
     onDest(destinations[to].id)
     document.getElementById(`iv-tab-${destinations[to].id}`)?.focus()
   }
@@ -47,21 +49,21 @@ export function InsightHeader({ projectName, lastAt, busy, dest, destinations, o
     <header className="iv-head">
       <div className="iv-head-top">
         <h2 className="iv-title">
-          <Icon name="compass" size={15} /> Insight
+          <Icon name="compass" size={15} /> {t('insight.title')}
         </h2>
-        <span className="iv-project" title={projectName}>{projectName}</span>
+        <span className="iv-project" title={projectName}>{codeDir ? <bdi>{projectName}</bdi> : projectName}</span>
         <span className="spacer" />
         <span className="iv-when muted small" aria-live="polite">
-          {busy ? 'Analysing…' : lastAt ? `Last analysed ${ago(lastAt)}` : 'Not analysed yet'}
+          {busy ? t('insight.header.analysing') : lastAt ? tf('insight.header.last', { when: ago(lastAt, tr) }) : t('insight.header.never')}
         </span>
-        <button type="button" className="iv-icon-btn" onClick={onRefresh} disabled={busy} title="Re-read this project" aria-label="Refresh Insight">
+        <button type="button" className="iv-icon-btn" onClick={onRefresh} disabled={busy} title={t('insight.header.refreshTitle')} aria-label={t('insight.header.refresh')}>
           <Icon name="refresh" size={13} />
         </button>
-        <button type="button" className="iv-icon-btn" onClick={onClose} title="Close Insight" aria-label="Close Insight">
+        <button type="button" className="iv-icon-btn" onClick={onClose} title={t('insight.header.close')} aria-label={t('insight.header.close')}>
           <Icon name="close" size={13} />
         </button>
       </div>
-      <div className="iv-tabs" role="tablist" aria-label="Insight views">
+      <div className="iv-tabs" role="tablist" aria-label={t('insight.header.views')}>
         {destinations.map((d, i) => (
           <button
             key={d.id}

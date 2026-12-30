@@ -1,5 +1,7 @@
 import React, { useState } from 'react'
 import { Icon } from '../Icon'
+import { key } from '../../keys'
+import { useTranslation } from '../../i18n'
 import { Menu } from './menu'
 import type { MenuEntry } from './menu'
 
@@ -32,6 +34,7 @@ interface Props {
  * `git add -A`, which is the very behaviour that was removed from plain Commit on 2026-08-31.
  */
 export function Composer(p: Props): React.JSX.Element {
+  const { t, tf, tn, tr, codeDir } = useTranslation()
   const [menuOpen, setMenuOpen] = useState(false)
   const disabled = p.blocker !== null
   const committing = p.busy === 'commit'
@@ -41,8 +44,9 @@ export function Composer(p: Props): React.JSX.Element {
       <textarea
         className="text-input scm-composer-input"
         rows={2}
-        placeholder={`Message (⌘Enter to commit on ${p.branch || 'HEAD'})`}
-        aria-label="Commit message"
+        dir={codeDir ? 'auto' : undefined}
+        placeholder={tf('scm.composer.placeholder', { keys: key('Enter'), branch: tr.ltr(p.branch || 'HEAD') })}
+        aria-label={t('scm.composer.label')}
         value={p.value}
         disabled={committing}
         onChange={(e) => p.onChange(e.target.value)}
@@ -55,10 +59,10 @@ export function Composer(p: Props): React.JSX.Element {
       />
       <div className="scm-composer-row">
         <span className="scm-composer-meta" aria-live="polite">
-          {p.stagedCount} staged
+          {tn('scm.composer.staged', p.stagedCount)}
           {p.outsideStaged > 0 && (
-            <span className="scm-composer-outside" title="Files staged elsewhere in this repository will be part of the same commit">
-              {' '}+ {p.outsideStaged} outside this folder
+            <span className="scm-composer-outside" title={t('scm.composer.outsideTitle')}>
+              {' '}{tn('scm.composer.outside', p.outsideStaged)}
             </span>
           )}
         </span>
@@ -69,25 +73,25 @@ export function Composer(p: Props): React.JSX.Element {
             type="button"
             className="btn btn-sm btn-primary scm-commit-btn"
             disabled={disabled}
-            title={p.blocker ?? `Commit ${p.stagedCount} staged file${p.stagedCount === 1 ? '' : 's'} (⌘Enter)`}
+            title={p.blocker ?? tn('scm.composer.commitTitle', p.stagedCount, { keys: key('Enter') })}
             onClick={p.onCommit}
           >
-            {committing ? 'Committing…' : <><Icon name="check" size={11} /> Commit</>}
+            {committing ? t('scm.composer.committing') : <><Icon name="check" size={11} /> {t('scm.composer.commit')}</>}
           </button>
           <div className="scm-menu-wrap">
             <button
               type="button"
               className="btn btn-sm scm-commit-more"
-              aria-label="More commit actions"
+              aria-label={t('scm.composer.more')}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
-              title="Commit all, AI-written message, PR description, release notes"
+              title={t('scm.composer.moreTitle')}
               disabled={committing}
               onClick={() => setMenuOpen((v) => !v)}
             >
               <Icon name="chevron-down" size={11} />
             </button>
-            {menuOpen && <Menu entries={p.menu} onPick={p.onMenu} onClose={() => setMenuOpen(false)} ariaLabel="Commit actions" />}
+            {menuOpen && <Menu entries={p.menu} onPick={p.onMenu} onClose={() => setMenuOpen(false)} ariaLabel={t('scm.composer.menu')} rtl={!!codeDir} />}
           </div>
         </div>
       </div>

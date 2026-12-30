@@ -30,6 +30,8 @@
  * another.
  */
 
+import type { Translator } from './say'
+
 export type Role = 'admin' | 'manager' | 'lead' | 'dev'
 
 /** Every role, most privileged first. Useful for admin pickers and for tests that must cover all. */
@@ -315,7 +317,12 @@ export interface RoleDescription {
   bullets: string[]
 }
 
-export function describeRole(role: Role): RoleDescription {
+/** English unless a language is passed. */
+export function describeRole(role: Role, tr?: Translator): RoleDescription {
+  if (tr) {
+    const k = `settings.roles.${role}`
+    return { title: tr.t(`${k}.title`), tagline: tr.t(`${k}.tagline`), bullets: ['b1', 'b2', 'b3'].map((b) => tr.t(`${k}.${b}`)) }
+  }
   switch (role) {
     case 'admin':
       return {

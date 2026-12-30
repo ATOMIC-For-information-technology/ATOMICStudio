@@ -1,6 +1,7 @@
 import React from 'react'
 import { Icon } from './Icon'
 import { key } from '../keys'
+import { useTranslation } from '../i18n'
 
 interface Shortcut {
   id: string
@@ -36,24 +37,30 @@ interface Props {
  * The mark is the product's own atom from `Icon.tsx` at watermark contrast: `currentColor` so it
  * follows the theme, one low opacity, no white tile, no glow, no gradient, no animation, and
  * `aria-hidden` because it is decoration. It is the one signature element on this surface.
+ *
+ * The wording comes from the i18n dictionaries (`editorEmpty.*`), so it follows the language chosen
+ * on the Welcome screen. In Arabic the rows mirror (label on the right, key cap on the left) while
+ * the key cap itself stays left-to-right — "⌘⇧P", never "P⇧⌘" — via `dir="ltr"` here and the
+ * isolate that `key()` already wraps around every label.
  */
 export function EditorEmptyState({ onOpenAgent, onShowCommands, onToggleTerminal, hasProject, showTerminal }: Props): React.JSX.Element {
+  const { t, locale, dir } = useTranslation()
   const rows: Shortcut[] = [
-    { id: 'agent', label: 'Open Agent Chat', keys: key('A', { shift: true }), run: onOpenAgent },
-    { id: 'commands', label: 'Show All Commands', keys: key('P', { shift: true }), run: onShowCommands }
+    { id: 'agent', label: t('editorEmpty.openAgent'), keys: key('A', { shift: true }), run: onOpenAgent },
+    { id: 'commands', label: t('editorEmpty.showCommands'), keys: key('P', { shift: true }), run: onShowCommands }
   ]
   if (showTerminal) {
     rows.push({
       id: 'terminal',
-      label: 'Toggle Terminal',
+      label: t('editorEmpty.toggleTerminal'),
       keys: key('J'),
       run: onToggleTerminal,
-      unavailable: hasProject ? undefined : 'Open a project first — a terminal needs a folder to run in'
+      unavailable: hasProject ? undefined : t('editorEmpty.terminalNeedsProject')
     })
   }
 
   return (
-    <div className="ees" role="region" aria-label="Editor">
+    <div className="ees" role="region" aria-label={t('editorEmpty.regionLabel')} dir={dir} lang={locale}>
       <div className="ees-inner">
         <Icon name="atom" size={168} className="ees-mark" />
         <ul className="ees-rows">
@@ -69,7 +76,7 @@ export function EditorEmptyState({ onOpenAgent, onShowCommands, onToggleTerminal
                 <span className="ees-label">{r.label}</span>
                 {/* The key cap is decoration for a screen reader: the button's own name carries the
                     action, and hearing "command shift P" spelled out helps nobody. */}
-                <span className="ees-keys" aria-hidden="true">{r.keys}</span>
+                <span className="ees-keys" aria-hidden="true" dir="ltr">{r.keys}</span>
                 {r.unavailable && <span className="sr-only">{` — ${r.unavailable}`}</span>}
               </button>
             </li>

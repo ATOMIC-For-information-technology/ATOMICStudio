@@ -41,7 +41,11 @@ export function buildComplianceReport(
   lines.push('')
   lines.push(`Verdict: **${security.verdict || 'not run'}**`)
   lines.push('')
-  lines.push(`Files scanned: ${security.filesScanned} · Findings: ${security.findingsTotal ?? security.findings.length}`)
+  // 'low' rows are tidy-up notes (a junk folder .gitignore misses), not security findings — an auditor
+  // must not read "Findings: 3" beside a clean verdict. Count them apart.
+  const tidyNotes = security.findings.filter((f) => f.severity === 'low').length
+  const findingCount = Math.max(0, (security.findingsTotal ?? security.findings.length) - tidyNotes)
+  lines.push(`Files scanned: ${security.filesScanned} · Findings: ${findingCount}${tidyNotes ? ` · Tidy-up notes (not security problems): ${tidyNotes}` : ''}`)
   lines.push('')
   // An auditor reading this must be able to see how much of the project was actually examined —
   // a clean section computed from a partial read would be the most expensive lie in the document.

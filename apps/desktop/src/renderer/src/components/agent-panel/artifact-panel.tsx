@@ -3,6 +3,7 @@ import { Icon } from '../Icon'
 import type { Artifact } from './types'
 import { ArtifactCard } from './artifact-card'
 import { EmptyState } from './empty-state'
+import { useTranslation } from '../../i18n'
 
 /**
  * Section 4 — Artifacts. A grid of compact reusable cards. Clicking one slides
@@ -12,6 +13,7 @@ export function ArtifactPanel({ artifacts }: { artifacts: Artifact[] }): React.J
   const [openId, setOpenId] = useState<string | null>(null)
   const open = artifacts.find((a) => a.id === openId) ?? null
   const closeBtnRef = useRef<HTMLButtonElement>(null)
+  const { t, codeDir } = useTranslation()
 
   // Modal basics the sheet was missing: move focus in on open (and back to
   // the panel on close), and let Escape close it — the overlay click alone
@@ -29,7 +31,7 @@ export function ArtifactPanel({ artifacts }: { artifacts: Artifact[] }): React.J
   return (
     <div className="ap-artifacts-wrap">
       {artifacts.length === 0 ? (
-        <EmptyState icon="archive" text="Reports and plans the agent produces will appear here as cards." />
+        <EmptyState icon="archive" text={t('agent.artifacts.empty')} />
       ) : (
         <div className="ap-artifacts">
           {artifacts.map((a) => (
@@ -51,15 +53,15 @@ export function ArtifactPanel({ artifacts }: { artifacts: Artifact[] }): React.J
               <span className="ap-sheet-icon"><Icon name={open.icon} size={16} /></span>
               <span className="ap-sheet-title">{open.title}</span>
               {/* The close mark, not the failure mark — they were × and ✕, one keystroke apart. */}
-              <button ref={closeBtnRef} type="button" className="ap-icon-btn" onClick={() => setOpenId(null)} title="Close" aria-label="Close"><Icon name="close" size={14} /></button>
+              <button ref={closeBtnRef} type="button" className="ap-icon-btn" onClick={() => setOpenId(null)} title={t('agent.artifacts.close')} aria-label={t('agent.artifacts.close')}><Icon name="close" size={14} /></button>
             </div>
             <div className="ap-sheet-body">
               {open.image && (
                 /* The screenshot IS the evidence, so it leads. alt says what it is rather than
                    describing pixels nobody can verify. */
-                <img className="ap-sheet-shot" src={open.image} alt="The preview after the agent used the app" />
+                <img className="ap-sheet-shot" src={open.image} alt={t('agent.receipt.shotAlt')} />
               )}
-              <pre className="ap-sheet-pre">{open.body}</pre>
+              <pre className="ap-sheet-pre" dir={codeDir ? 'auto' : undefined}>{open.body}</pre>
             </div>
           </aside>
         </div>

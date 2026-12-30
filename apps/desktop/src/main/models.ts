@@ -3,6 +3,7 @@ import { homedir, totalmem } from 'node:os'
 import { platform } from 'node:process'
 import { binOverride } from './util'
 import type { CatalogModel, LogLine, ModelCatalog, ModelCatalogEntry, OllamaState } from '../shared/types'
+import type { Said } from '../shared/say'
 
 /**
  * Air-gapped local model catalog — a curated list of recommended on-device
@@ -16,16 +17,19 @@ import type { CatalogModel, LogLine, ModelCatalog, ModelCatalogEntry, OllamaStat
 
 const OLLAMA = (): string => binOverride('STUDIO_OLLAMA_BIN', 'ollama')
 
+/** The wording code beside a model's English `useCase`. */
+const purpose = (key: string): Said[] => [{ code: `@settings.local.purpose.${key}` }]
+
 // qwen2.5-coder first — kept in sync with providers.ts ollama defaultModel.
 // `needsGb` is the working set the model actually wants resident, which is more than the download:
 // weights + KV cache + the OS's own needs. Used only to warn, never to block.
 const RECOMMENDED: (CatalogModel & { needsGb: number })[] = [
-  { name: 'qwen2.5-coder', size: '~4.7 GB', useCase: 'Coding — the default local model', needsGb: 8 },
-  { name: 'llama3.1', size: '~4.9 GB', useCase: 'General-purpose assistant', needsGb: 8 },
-  { name: 'deepseek-coder-v2', size: '~8.9 GB', useCase: 'Larger coding model', needsGb: 16 },
-  { name: 'phi3', size: '~2.2 GB', useCase: 'Small & fast, low-RAM machines', needsGb: 4 },
-  { name: 'mistral', size: '~4.1 GB', useCase: 'Balanced general model', needsGb: 8 },
-  { name: 'nomic-embed-text', size: '~274 MB', useCase: 'Embeddings / local search', needsGb: 2 }
+  { name: 'qwen2.5-coder', size: '~4.7 GB', useCase: 'Coding — the default local model', saidUseCase: purpose('qwen'), needsGb: 8 },
+  { name: 'llama3.1', size: '~4.9 GB', useCase: 'General-purpose assistant', saidUseCase: purpose('llama'), needsGb: 8 },
+  { name: 'deepseek-coder-v2', size: '~8.9 GB', useCase: 'Larger coding model', saidUseCase: purpose('deepseek'), needsGb: 16 },
+  { name: 'phi3', size: '~2.2 GB', useCase: 'Small & fast, low-RAM machines', saidUseCase: purpose('phi'), needsGb: 4 },
+  { name: 'mistral', size: '~4.1 GB', useCase: 'Balanced general model', saidUseCase: purpose('mistral'), needsGb: 8 },
+  { name: 'nomic-embed-text', size: '~274 MB', useCase: 'Embeddings / local search', saidUseCase: purpose('nomic'), needsGb: 2 }
 ]
 
 /** How to get Ollama, per platform — shown as a copyable command, never run for the user. */
@@ -85,6 +89,7 @@ export async function modelCatalog(): Promise<ModelCatalog> {
     name: m.name,
     size: m.size,
     useCase: m.useCase,
+    saidUseCase: m.saidUseCase,
     installed: isInstalled(m.name),
     pullCommand: `ollama pull ${m.name}`,
     // A warning, not a verdict: the user's machine is theirs to judge. Only claimed when we

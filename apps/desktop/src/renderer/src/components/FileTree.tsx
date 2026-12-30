@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DirEntry } from '../../../shared/types'
 import { Icon } from './Icon'
 import { FileIcon } from './FileIcon'
+import { useTranslation } from '../i18n'
 import { Menu, WindowedList, type MenuEntry } from './git-panel'
 import {
   ancestorsOf,
@@ -56,13 +57,14 @@ const DECOR_CLASS: Record<string, string> = {
   '?': 'ex-git-untracked',
   U: 'ex-git-conflict'
 }
+/** Git letter → the wording key of its tooltip. */
 const DECOR_TITLE: Record<string, string> = {
-  M: 'Modified',
-  A: 'Added',
-  R: 'Renamed',
-  D: 'Deleted',
-  '?': 'Untracked',
-  U: 'Conflict'
+  M: 'shell.tree.git.modified',
+  A: 'shell.tree.git.added',
+  R: 'shell.tree.git.renamed',
+  D: 'shell.tree.git.deleted',
+  '?': 'shell.tree.git.untracked',
+  U: 'shell.tree.git.conflict'
 }
 
 /**
@@ -85,6 +87,7 @@ const DECOR_TITLE: Record<string, string> = {
 function FileTreeImpl({
   projectPath, activeFile, onOpenFile, onDelete, onRename, onCreate, refreshKey, decorations, onStats, handleRef
 }: Props): React.JSX.Element {
+  const { tr } = useTranslation()
   const [children, setChildren] = useState<ReadonlyMap<string, DirEntry[]>>(() => new Map())
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const [loading, setLoading] = useState<ReadonlySet<string>>(() => new Set())
@@ -360,17 +363,17 @@ function FileTreeImpl({
     if (!row) return []
     const out: MenuEntry[] = []
     if (row.isDir) {
-      out.push({ id: 'toggle', label: row.expanded ? 'Collapse' : 'Expand', icon: row.expanded ? 'chevron-down' : 'chevron-right' })
+      out.push({ id: 'toggle', label: tr.t(row.expanded ? 'shell.tree.menu.collapse' : 'shell.tree.menu.expand'), icon: row.expanded ? 'chevron-down' : 'chevron-right' })
     } else {
-      out.push({ id: 'open', label: 'Open', icon: 'external-link' })
+      out.push({ id: 'open', label: tr.t('shell.tree.menu.open'), icon: 'external-link' })
     }
-    out.push({ id: 'new-file', label: 'New File…', icon: 'file-plus', section: true, disabled: !onCreate })
-    out.push({ id: 'new-folder', label: 'New Folder…', icon: 'folder-plus', disabled: !onCreate })
-    out.push({ id: 'rename', label: 'Rename…', icon: 'pencil', section: true, hint: 'F2', disabled: !onRename })
-    out.push({ id: 'delete', label: 'Delete', icon: 'trash', danger: true, hint: '⌫', disabled: !onDelete })
-    out.push({ id: 'copy-path', label: 'Copy Path', icon: 'file', section: true })
+    out.push({ id: 'new-file', label: tr.t('shell.tree.menu.newFile'), icon: 'file-plus', section: true, disabled: !onCreate })
+    out.push({ id: 'new-folder', label: tr.t('shell.tree.menu.newFolder'), icon: 'folder-plus', disabled: !onCreate })
+    out.push({ id: 'rename', label: tr.t('shell.tree.menu.rename'), icon: 'pencil', section: true, hint: 'F2', disabled: !onRename })
+    out.push({ id: 'delete', label: tr.t('shell.tree.menu.delete'), icon: 'trash', danger: true, hint: '⌫', disabled: !onDelete })
+    out.push({ id: 'copy-path', label: tr.t('shell.tree.menu.copyPath'), icon: 'file', section: true })
     return out
-  }, [ctxMenu, onCreate, onRename, onDelete])
+  }, [ctxMenu, onCreate, onRename, onDelete, tr])
 
   const onCtx = useCallback(
     (id: string) => {
@@ -436,7 +439,7 @@ function FileTreeImpl({
             <input
               className="ex-rename"
               autoFocus
-              aria-label={`Rename ${row.name}`}
+              aria-label={tr.tf('shell.tree.renameAria', { name: tr.ltr(row.name) })}
               value={editing.value}
               onClick={(e) => e.stopPropagation()}
               onBlur={() => void commitRename()}
@@ -450,15 +453,15 @@ function FileTreeImpl({
           ) : (
             <span className="ex-name">{row.label}</span>
           )}
-          {row.isSymlink && <span className="ex-link" title="Symbolic link" aria-label="Symbolic link">↗</span>}
+          {row.isSymlink && <span className="ex-link" title={tr.t('shell.tree.symlink')} aria-label={tr.t('shell.tree.symlink')}>↗</span>}
           {/* A FIXED trailing slot: the decoration appears and disappears without moving the name. */}
-          <span className={`ex-decor${decor ? ' ex-decor-on' : ''}`} title={decor ? DECOR_TITLE[decor] : undefined}>
+          <span className={`ex-decor${decor ? ' ex-decor-on' : ''}`} title={decor && DECOR_TITLE[decor] ? tr.t(DECOR_TITLE[decor]) : undefined}>
             {decor === '?' ? 'U' : decor ?? ''}
           </span>
         </div>
       )
     },
-    [activeFile, selected, focusKey, decorations, editing, activate, commitRename]
+    [activeFile, selected, focusKey, decorations, editing, activate, commitRename, tr]
   )
 
   const items = useMemo(() => rows.map((r) => ({ key: r.key, row: r })), [rows])
@@ -475,8 +478,8 @@ function FileTreeImpl({
           <input
             className="ex-rename"
             autoFocus
-            placeholder={creating.kind === 'file' ? 'New file name' : 'New folder name'}
-            aria-label={creating.kind === 'file' ? 'New file name' : 'New folder name'}
+            placeholder={tr.t(creating.kind === 'file' ? 'shell.tree.newFileName' : 'shell.tree.newFolderName')}
+            aria-label={tr.t(creating.kind === 'file' ? 'shell.tree.newFileName' : 'shell.tree.newFolderName')}
             value={creating.value}
             onChange={(e) => setCreating({ ...creating, value: e.target.value })}
             onBlur={() => void commitCreate()}
@@ -489,14 +492,14 @@ function FileTreeImpl({
         </div>
       )}
       {rows.length === 0 ? (
-        <div className="ex-empty muted small">{loading.has('') ? 'Reading…' : 'No files'}</div>
+        <div className="ex-empty muted small" dir={tr.locale === 'ar' ? 'rtl' : undefined}>{tr.t(loading.has('') ? 'shell.tree.reading' : 'shell.tree.empty')}</div>
       ) : (
         <WindowedList
           items={items}
           rowHeight={ROW_H}
           overscan={8}
           focusKey={focusKey}
-          ariaLabel="Project files"
+          ariaLabel={tr.t('shell.tree.label')}
           role="tree"
           className="ex-scroll"
           onKeyDown={onKeyDown}
@@ -512,7 +515,7 @@ function FileTreeImpl({
           entries={ctxEntries}
           onPick={onCtx}
           onClose={() => setCtxMenu(null)}
-          ariaLabel="File actions"
+          ariaLabel={tr.t('shell.tree.menu.label')}
           at={{ x: ctxMenu.x, y: ctxMenu.y }}
         />
       )}

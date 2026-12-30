@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Icon } from '../Icon'
 import type { ExtItem } from './types'
 import { tileStyle } from './extension-row'
+import { useTranslation } from '../../i18n'
 
 interface Props {
   item: ExtItem
@@ -37,13 +38,14 @@ export function ExtensionDetail({
   airGapped,
   busy
 }: Props): React.JSX.Element {
+  const { t, tf, codeDir } = useTranslation()
   const [tab, setTab] = useState<Tab>('details')
   const c = item.connector
   const tools = c?.tools ?? []
-  const approved = tools.filter((t) => t.approved).length
+  const approved = tools.filter((x) => x.approved).length
 
   return (
-    <div className="ext-detail">
+    <div className="ext-detail" dir={codeDir ? 'rtl' : undefined}>
       <header className="ext-detail-head">
         <span className={`ext-tile ext-tile-lg ext-tile-${item.kind}`} style={tileStyle(item)} aria-hidden="true">
           {item.initials}
@@ -55,7 +57,7 @@ export function ExtensionDetail({
             {item.version && <span className="ext-version">{item.version}</span>}
             {item.state && <span className={`ext-state ext-state-${item.tone ?? 'neutral'}`}>{item.state}</span>}
           </div>
-          <p className="ext-detail-desc">{item.description || 'No description provided.'}</p>
+          <p className="ext-detail-desc">{item.description || t('tools.ext.noDescription')}</p>
           <div className="ext-detail-actions">
             {item.kind === 'connector' && c && (
               <>
@@ -63,18 +65,18 @@ export function ExtensionDetail({
                   className={`btn btn-sm ${c.enabled ? '' : 'btn-primary'}`}
                   disabled={busy || airGapped}
                   onClick={() => onEnable(item, !c.enabled)}
-                  title={airGapped ? 'Air-Gapped Mode is on — connectors are held back.' : undefined}
+                  title={airGapped ? t('tools.ext.detail.airGapTitle') : undefined}
                 >
-                  {busy ? '…' : c.enabled ? 'Disable' : 'Enable'}
+                  {busy ? '…' : t(c.enabled ? 'tools.ext.disable' : 'tools.ext.enable')}
                 </button>
                 <button className="btn btn-sm btn-danger-ghost" disabled={busy} onClick={() => onUninstall(item)}>
-                  Uninstall
+                  {t('tools.ext.detail.uninstall')}
                 </button>
               </>
             )}
             {item.kind === 'theme' && item.theme && (
               <button className="btn btn-sm btn-primary" onClick={() => onApplyTheme(item.theme!.id)}>
-                Set colour theme
+                {t('tools.ext.detail.setTheme')}
               </button>
             )}
             {item.kind === 'builtin' && item.toggle && !item.toggle.core && (
@@ -82,24 +84,24 @@ export function ExtensionDetail({
                 className={`btn btn-sm ${item.toggle.on ? '' : 'btn-primary'}`}
                 onClick={() => item.toggle!.set(!item.toggle!.on)}
               >
-                {item.toggle.on ? 'Disable' : 'Enable'}
+                {t(item.toggle.on ? 'tools.ext.disable' : 'tools.ext.enable')}
               </button>
             )}
           </div>
         </div>
-        <button className="panel-close" onClick={onClose} title="Close" aria-label="Close extension details">
+        <button className="panel-close" onClick={onClose} title={t('tools.ext.detail.close')} aria-label={t('tools.ext.detail.closeAria')}>
           <Icon name="close" size={14} />
         </button>
       </header>
 
-      <div className="ext-detail-tabs" role="tablist" aria-label="Extension details">
+      <div className="ext-detail-tabs" role="tablist" aria-label={t('tools.ext.detail.tabs')}>
         <button
           role="tab"
           aria-selected={tab === 'details'}
           className={`ext-detail-tab ${tab === 'details' ? 'active' : ''}`}
           onClick={() => setTab('details')}
         >
-          Details
+          {t('tools.ext.detail.details')}
         </button>
         <button
           role="tab"
@@ -107,88 +109,84 @@ export function ExtensionDetail({
           className={`ext-detail-tab ${tab === 'features' ? 'active' : ''}`}
           onClick={() => setTab('features')}
         >
-          Features{tools.length > 0 ? ` (${tools.length})` : ''}
+          {t('tools.ext.detail.features')}{tools.length > 0 ? ` (${tools.length})` : ''}
         </button>
       </div>
 
       <div className="ext-detail-body">
         {tab === 'details' ? (
           <dl className="ext-facts">
-            <dt>Kind</dt>
+            <dt>{t('tools.ext.detail.kind')}</dt>
             <dd>
               {item.kind === 'connector'
-                ? 'MCP connector — gives the AI extra tools'
+                ? t('tools.ext.detail.kindConnector')
                 : item.kind === 'theme'
-                  ? 'Colour theme — colours only, nothing in it runs'
+                  ? t('tools.ext.detail.kindTheme')
                   : item.kind === 'builtin'
-                    ? 'Built into Studio'
-                    : 'Available from the ATOMIC registry'}
+                    ? t('tools.ext.detail.kindBuiltin')
+                    : t('tools.ext.detail.kindRegistry')}
             </dd>
             {c && (
               <>
-                <dt>Runs</dt>
+                <dt>{t('tools.ext.detail.runs')}</dt>
                 <dd>
-                  <code className="run-cmd">{c.command}</code>
+                  <code className="run-cmd" dir={codeDir}>{c.command}</code>
                 </dd>
-                <dt>Source</dt>
-                <dd>{c.source}</dd>
-                <dt>Tools approved</dt>
+                <dt>{t('tools.ext.detail.source')}</dt>
+                <dd>{t(`tools.ext.source.${c.source}`)}</dd>
+                <dt>{t('tools.ext.detail.toolsApproved')}</dt>
                 <dd>
-                  {approved} of {tools.length || '—'}
+                  {tf('tools.ext.detail.ofTotal', { approved, total: tools.length || '—' })}
                 </dd>
               </>
             )}
             {item.theme && (
               <>
-                <dt>Family</dt>
-                <dd>{item.theme.kind}</dd>
-                <dt>Accent</dt>
+                <dt>{t('tools.ext.detail.family')}</dt>
+                <dd>{t(`tools.ext.themeKind.${item.theme.kind}`)}</dd>
+                <dt>{t('tools.ext.detail.accent')}</dt>
                 <dd>
                   <span className="ext-swatch" style={{ background: item.theme.tokens.accent }} aria-hidden="true" />
-                  <code className="run-cmd">{item.theme.tokens.accent}</code>
+                  <code className="run-cmd" dir={codeDir}>{item.theme.tokens.accent}</code>
                 </dd>
               </>
             )}
             {item.kind === 'connector' && (
               <>
-                <dt>Safety</dt>
+                <dt>{t('tools.ext.detail.safety')}</dt>
                 <dd>
-                  This is code running on your computer with your own file permissions. It arrives disabled, and the
-                  AI can only call the tools you approve one by one. Air-Gapped Mode turns all of it off.
+                  {t('tools.ext.detail.safetyBody')}
                 </dd>
               </>
             )}
           </dl>
         ) : item.kind !== 'connector' ? (
           <p className="muted small">
-            {item.kind === 'theme'
-              ? 'A colour theme has no tools and no code — it is a list of colours.'
-              : 'This one has no separately approvable tools.'}
+            {t(item.kind === 'theme' ? 'tools.ext.detail.themeNoTools' : 'tools.ext.detail.noTools')}
           </p>
         ) : !c?.enabled ? (
           <p className="muted small">
-            <Icon name="ban" size={11} /> This connector is off, so its tools have not been listed yet. Enable it to
-            see what it offers — nothing is approved automatically.
+            <Icon name="ban" size={11} /> {t('tools.ext.detail.off')}
           </p>
         ) : tools.length === 0 ? (
-          <p className="muted small">This connector started but offered no tools.</p>
+          <p className="muted small">{t('tools.ext.detail.offeredNone')}</p>
         ) : (
           <>
             <p className="muted small">
-              The AI can call a tool only after you tick it. Every call is written to the audit log.
+              {t('tools.ext.detail.tickNote')}
             </p>
             <ul className="ext-tools">
-              {tools.map((t) => (
-                <li key={t.name}>
+              {tools.map((tool) => (
+                <li key={tool.name}>
                   <label className="settings-toggle">
                     <input
                       type="checkbox"
-                      checked={t.approved}
-                      onChange={(e) => onApproveTool(c.id, t.name, e.target.checked)}
+                      checked={tool.approved}
+                      onChange={(e) => onApproveTool(c.id, tool.name, e.target.checked)}
                     />
                     <span>
-                      <b>{t.name}</b>{' '}
-                      <span className="muted small">— {t.description || 'no description provided'}</span>
+                      <b dir={codeDir}>{tool.name}</b>{' '}
+                      <span className="muted small">— {tool.description || t('tools.ext.detail.toolNoDescription')}</span>
                     </span>
                   </label>
                 </li>

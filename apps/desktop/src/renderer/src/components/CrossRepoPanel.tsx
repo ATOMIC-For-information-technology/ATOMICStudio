@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import type { CrossRepoGraph } from '../../../shared/types'
+import { useTranslation } from '../i18n'
 
 /**
  * Cross-repo Knowledge Graph (zero-storage): on demand, aggregate code owners + churn hotspots
@@ -7,6 +8,9 @@ import type { CrossRepoGraph } from '../../../shared/types'
  * risk concentrates" span the whole group, not just the open repo. No new registry is stored.
  */
 export function CrossRepoPanel(): React.JSX.Element {
+  const { t, tf, tn, codeDir } = useTranslation()
+  /* Arabic text gets its own right-to-left direction; in English nothing is added. */
+  const textDir = codeDir ? ('rtl' as const) : undefined
   const [graph, setGraph] = useState<CrossRepoGraph | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -34,27 +38,27 @@ export function CrossRepoPanel(): React.JSX.Element {
   return (
     <div className="crossrepo">
       <div className="git-row">
-        <span className="muted small">Owners + churn across your recent projects (not just this one):</span>
+        <span className="muted small" dir={textDir}>{t('review.crossRepo.intro')}</span>
         <span className="spacer" />
-        <button className="btn btn-sm" disabled={busy} onClick={() => void load()}>Across your projects</button>
+        <button className="btn btn-sm" disabled={busy} onClick={() => void load()}>{t('review.crossRepo.run')}</button>
       </div>
       {graph &&
         (graph.repos.length === 0 ? (
-          <div className="muted small">No git projects in your recents to aggregate yet.</div>
+          <div className="muted small" dir={textDir}>{t('review.crossRepo.none')}</div>
         ) : (
           <div className="crossrepo-body">
-            <div className="settings-subhead">Across {graph.repos.length} project{graph.repos.length === 1 ? '' : 's'} — {graph.owners.length} {graph.owners.length === 1 ? 'person' : 'people'}</div>
+            <div className="settings-subhead" dir={textDir}>{tf('review.crossRepo.head', { projects: tn('review.crossRepo.projects', graph.repos.length), people: tn('review.crossRepo.people', graph.owners.length) })}</div>
             {graph.owners.slice(0, 12).map((o) => (
               <div key={o.email || o.name} className="debt-row">
                 <span className="ws-badge ws-badge-server" title={o.email || o.name}>{o.name}</span>
-                <span className="debt-detail">{o.commits} commits · {o.repos} repo{o.repos === 1 ? '' : 's'}</span>
+                <span className="debt-detail" dir={textDir}>{tn('review.crossRepo.commits', o.commits)} · {tn('review.crossRepo.repos', o.repos)}</span>
               </div>
             ))}
-            {graph.hotspots.length > 0 && <div className="settings-subhead">Churn hotspots</div>}
+            {graph.hotspots.length > 0 && <div className="settings-subhead" dir={textDir}>{t('review.crossRepo.hotspots')}</div>}
             {graph.hotspots.slice(0, 10).map((h) => (
               <div key={h.file} className="debt-row">
-                <span className="ws-badge" title={`${h.commits} commits · ${h.churn} lines churned`}>{h.churn}</span>
-                <span className="debt-detail">{h.file}</span>
+                <span className="ws-badge" title={`${tn('review.crossRepo.commits', h.commits)} · ${tn('review.crossRepo.lines', h.churn)}`}>{h.churn}</span>
+                <span className="debt-detail" dir={codeDir}>{h.file}</span>
               </div>
             ))}
           </div>

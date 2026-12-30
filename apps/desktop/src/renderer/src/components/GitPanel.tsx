@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { key } from '../keys'
 import { Icon } from './Icon'
+import { useTranslation } from '../i18n'
+import { speak, type Said } from '../../../shared/say'
 import {
   BranchPicker, CloneSheet, Composer, ConflictBanner, DiffView, Menu, PublishSheet, RefreshCoordinator, RemoteBar, ScmHeader, ScmRow, WindowedList,
   applyPendingMoves, buildItems, commitBlocker, deriveGitView, deriveRemote, indexOfKey, moveFocus, reconcileSelection, remoteHost,
-  rowKey, selectByClick, actionTargets, EMPTY_SELECTION
+  rowKey, selectByClick, actionTargets, EMPTY_SELECTION, fill, hostLabel, reason
 } from './git-panel'
 import type { HistoryState, ListSelection, MenuEntry, PendingMove, RowHandlers, ScmItem, ScmList, ScmSectionId } from './git-panel'
 import { can } from '../../../shared/roles'
@@ -76,6 +79,10 @@ const WIDE_PX = 760
  * process after that.
  */
 export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFilesChanged, onOpenFile, refreshKey = 0, cloneRequest = 0, onOpenSettings }: Props): React.JSX.Element {
+  // `tr` stays the same object until the language changes, so it is safe in every dependency list below.
+  const { tr, codeDir } = useTranslation()
+  const textDir = codeDir ? ('rtl' as const) : undefined
+
   /* ── forges / clone ─────────────────────────────────────────────────────────────────── */
   const [forges, setForges] = useState<ForgeInfo[]>([])
   const [activeForge, setActiveForge] = useState('')
@@ -274,7 +281,7 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
   /* ── the view ───────────────────────────────────────────────────────────────────────── */
   const view = useMemo(() => applyPendingMoves(deriveGitView(snap), pending), [snap, pending])
   const remote = useMemo(() => deriveRemote(remotes, view.upstream), [remotes, view.upstream])
-  const items = useMemo(() => buildItems(view, collapsed, history), [view, collapsed, history])
+  const items = useMemo(() => buildItems(view, collapsed, history, tr), [view, collapsed, history, tr])
   const itemsRef = useRef(items)
   itemsRef.current = items
 
@@ -356,7 +363,7 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
       count(to === 'staged' ? 'gitStage' : 'gitUnstage')
       const res = to === 'staged' ? await window.studio.gitStage(projectPath, files) : await window.studio.gitUnstage(projectPath, files)
       if (!res.ok) {
-        onMsg('err', res.error ?? (to === 'staged' ? 'Could not stage.' : 'Could not unstage.'))
+        onMsg('err', reason(tr, res, to === 'staged' ? 'scm.toast.stageFailed' : 'scm.toast.unstageFailed'))
         setPending((prev) => {
           const next = new Map(prev)
           for (const f of files) next.delete(f)
@@ -365,7 +372,7 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
       }
       refresh(true)
     },
-    [projectPath, onMsg, refresh]
+    [projectPath, onMsg, refresh, tr]
   )
 
   /**
@@ -375,14 +382,14 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
    * writes it straight back over the new one.
    */
   const run = useCallback(
-    async (label: string, fn: () => Promise<{ ok: boolean; error?: string }>, okText: string) => {
+    async (label: string, fn: () => Promise<{ ok: boolean; error?: string; said?: Said[] }>, okText: string) => {
       setBusy(label)
       const res = await fn()
       setBusy(null)
       if (res.ok) {
         onMsg('ok', okText)
         if (/checkout|pull|switch|merge|resolve|abort|branch/i.test(label)) onFilesChanged?.()
-      } else onMsg('err', res.error ?? `${label} failed.`)
+      } else onMsg('err', reason(tr, res, `scm.failed.${label}`))
       refresh(true)
       if (/fetch|pull|push|publish|connect|checkout|branch|merge/i.test(label)) {
         void loadRemotes()
@@ -390,19 +397,19 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
       }
       if (history.loaded && /commit|pull|merge|checkout|branch/i.test(label)) void loadHistory()
     },
-    [onMsg, onFilesChanged, refresh, loadRemotes, loadBranches, branches.length, history.loaded, loadHistory]
+    [onMsg, onFilesChanged, refresh, loadRemotes, loadBranches, branches.length, history.loaded, loadHistory, tr]
   )
 
   const commit = useCallback(
     (all = false) => {
       if (!projectPath) return
       const m = commitMsg
-      if (!m.trim()) return onMsg('err', 'Write a commit message first.')
+      if (!m.trim()) return onMsg('err', tr.t('scm.toast.writeMessage'))
       setCommitMsg('')
       const n = all ? view.staged.length + view.unstaged.length : view.staged.length
-      void run('commit', () => window.studio.gitCommit(projectPath, m, all), all ? 'Committed everything.' : `Committed ${n} file${n === 1 ? '' : 's'}.`)
+      void run('commit', () => window.studio.gitCommit(projectPath, m, all), all ? tr.t('scm.toast.committedAll') : tr.tn('scm.toast.committed', n))
     },
-    [projectPath, commitMsg, onMsg, view.staged.length, view.unstaged.length, run]
+    [projectPath, commitMsg, onMsg, view.staged.length, view.unstaged.length, run, tr]
   )
 
   const draft = useCallback(
@@ -414,9 +421,9 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
       if (res.ok && res.text) {
         if (kind === 'commit') setCommitMsg(res.text.trim())
         else setDraftText(res.text)
-      } else onMsg('err', res.error ?? 'Could not draft it.')
+      } else onMsg('err', reason(tr, res, 'scm.toast.draftFailed'))
     },
-    [projectPath, providerId, model, onMsg]
+    [projectPath, providerId, model, onMsg, tr]
   )
 
   /**
@@ -438,13 +445,13 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
         if (!res.ok) failed++
       }
       setBusy(null)
-      if (failed === 0) onMsg('ok', files.length === 1 ? `Discarded your changes to ${files[0]}. Undo brings them back.` : `Discarded ${files.length} files' changes. Undo brings them back.`)
-      else onMsg('err', `Could not discard ${failed} of ${files.length} files.`)
+      if (failed === 0) onMsg('ok', files.length === 1 ? tr.tf('scm.toast.discardedOne', { file: tr.ltr(files[0]) }) : tr.tn('scm.toast.discarded', files.length))
+      else onMsg('err', tr.tf('scm.toast.discardFailed', { failed, total: files.length }))
       onFilesChanged?.()
       if (openDiff && files.includes(openDiff.file)) closeDiff()
       refresh(true)
     },
-    [projectPath, onMsg, onFilesChanged, openDiff, closeDiff, refresh]
+    [projectPath, onMsg, onFilesChanged, openDiff, closeDiff, refresh, tr]
   )
 
   const resolveFiles = useCallback(
@@ -452,11 +459,11 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
       if (!projectPath) return
       for (const f of files) {
         const res = await window.studio.gitResolveFile(projectPath, f)
-        if (!res.ok) onMsg('err', res.error ?? `Could not mark ${f} resolved.`)
+        if (!res.ok) onMsg('err', res.error === undefined ? tr.tf('scm.toast.resolveFailed', { file: tr.ltr(f) }) : speak(tr, res.said, res.error))
       }
       refresh(true)
     },
-    [projectPath, onMsg, refresh]
+    [projectPath, onMsg, refresh, tr]
   )
 
   const connectRemote = useCallback(
@@ -466,26 +473,26 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
       const add = await window.studio.gitRemoteAdd(projectPath, 'origin', url)
       if (!add.ok) {
         setBusy(null)
-        onMsg('err', add.error ?? 'Could not set the remote.')
+        onMsg('err', reason(tr, add, 'scm.toast.remoteFailed'))
         return
       }
       const push = await window.studio.gitPush(projectPath, true)
       setBusy(null)
-      if (push.ok) onMsg('ok', `Connected to ${remoteHost(url)} and pushed ${view.branch}.`)
+      if (push.ok) onMsg('ok', tr.tf('scm.toast.connected', { host: hostLabel(tr, remoteHost(url)), branch: tr.ltr(view.branch) }))
       // The remote IS set at this point. Saying "connect failed" would send the user to add it
       // again; saying what actually happened sends them to the real problem, which is the push.
-      else onMsg('err', `Remote saved, but the push failed: ${push.error ?? 'unknown error'}`)
+      else onMsg('err', tr.tf('scm.toast.connectedNoPush', { error: reason(tr, push, 'scm.toast.unknownError') }))
       setConnectOpen(false)
       void loadRemotes()
       refresh(true)
     },
-    [projectPath, onMsg, view.branch, loadRemotes, refresh]
+    [projectPath, onMsg, view.branch, loadRemotes, refresh, tr]
   )
 
   const publishBranch = useCallback(() => {
     if (!projectPath) return
-    void run('publish', () => window.studio.gitPush(projectPath, true), `Published ${view.branch} to ${remote.host}.`)
-  }, [projectPath, run, view.branch, remote.host])
+    void run('publish', () => window.studio.gitPush(projectPath, true), tr.tf('scm.toast.published', { branch: tr.ltr(view.branch), host: hostLabel(tr, remote.host) }))
+  }, [projectPath, run, view.branch, remote.host, tr])
 
   const merge = useCallback(
     async (b: string) => {
@@ -496,14 +503,14 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
       setBusy(null)
       // Conflicts are DATA, not a failure: say what happened plainly and let the strip and the
       // Conflicts section take over. A red "merge failed" here would be a lie.
-      if (res.ok) onMsg('ok', `Merged ${b}.`)
-      else if (res.conflicts.length) onMsg('ok', `Merged ${b} — ${res.conflicts.length} file${res.conflicts.length === 1 ? '' : 's'} need your attention.`)
-      else onMsg('err', res.error ?? 'Merge failed.')
+      if (res.ok) onMsg('ok', tr.tf('scm.toast.merged', { branch: tr.ltr(b) }))
+      else if (res.conflicts.length) onMsg('ok', tr.tn('scm.toast.mergedConflicts', res.conflicts.length, { branch: tr.ltr(b) }))
+      else onMsg('err', reason(tr, res, 'scm.toast.mergeFailed'))
       onFilesChanged?.()
       refresh(true)
       if (history.loaded) void loadHistory()
     },
-    [projectPath, onMsg, onFilesChanged, refresh, history.loaded, loadHistory]
+    [projectPath, onMsg, onFilesChanged, refresh, history.loaded, loadHistory, tr]
   )
 
   /* ── clone / forge ──────────────────────────────────────────────────────────────────── */
@@ -529,12 +536,12 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
       const res = await window.studio.gitClone(repo.cloneUrl, dest)
       setBusy(null)
       if (res.ok && res.path) {
-        onMsg('ok', `Cloned ${repo.fullName}.`)
+        onMsg('ok', tr.tf('scm.toast.clonedRepo', { name: tr.ltr(repo.fullName) }))
         setCloneOpen(false)
         onCloned(res.path)
-      } else onMsg('err', res.error ?? 'Clone failed.')
+      } else onMsg('err', reason(tr, res, 'scm.toast.cloneFailed'))
     },
-    [onCloned, onMsg]
+    [onCloned, onMsg, tr]
   )
   /** Clone any URL — the escape hatch that keeps Studio honest about not needing a forge. */
   const cloneFromUrl = useCallback(async () => {
@@ -549,13 +556,15 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
     const res = await window.studio.gitClone(url.trim(), dest)
     setBusy(null)
     if (res.ok && res.path) {
-      onMsg('ok', 'Cloned.')
+      onMsg('ok', tr.t('scm.toast.cloned'))
       setUrlInput('')
       setCloneOpen(false)
       onCloned(res.path)
-    } else onMsg('err', res.error ?? 'Clone failed.')
-  }, [onCloned, onMsg, urlInput])
-  const forgeName = forges.find((f) => f.id === activeForge)?.name ?? 'the server'
+    } else onMsg('err', reason(tr, res, 'scm.toast.cloneFailed'))
+  }, [onCloned, onMsg, urlInput, tr])
+  const activeForgeName = forges.find((f) => f.id === activeForge)?.name
+  /** Ready to print inside a sentence. */
+  const forgeName = activeForgeName === undefined ? tr.t('scm.theServer') : tr.ltr(activeForgeName)
 
   /* ── "Publish this folder" ──────────────────────────────────────────────────────────── */
   const [publishOpen, setPublishOpen] = useState(false)
@@ -564,7 +573,7 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
   const [publishPlanning, setPublishPlanning] = useState(false)
   /** Set only when a re-plan for the CURRENT name comes back with an error, so the sheet can say
    *  why there is no command rather than the generic "enter a name" hint. */
-  const [publishPlanError, setPublishPlanError] = useState<string | null>(null)
+  const [publishPlanError, setPublishPlanError] = useState<{ error: string; said?: Said[] } | null>(null)
   const [publishBusy, setPublishBusy] = useState(false)
   const [publishResult, setPublishResult] = useState<PublishResult | null>(null)
   const [publishOpening, setPublishOpening] = useState(false)
@@ -600,7 +609,7 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
         onOpenSettings?.('git')
         return
       }
-      onMsg('err', res.error)
+      onMsg('err', speak(tr, res.said, res.error))
       return
     }
     plannedNameRef.current = probeName
@@ -610,7 +619,7 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
     setPublishPlanError(null)
     setPublishResult(null)
     setPublishOpen(true)
-  }, [projectPath, publishOpening, onOpenSettings, onMsg])
+  }, [projectPath, publishOpening, onOpenSettings, onMsg, tr])
 
   /**
    * The invariant this whole sheet exists to hold is "the visible plan always matches the visible
@@ -652,7 +661,7 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
         if ('error' in res) {
           // `plan` is already null (cleared the moment the name changed, above) — surface WHY
           // rather than leave the generic "enter a name" hint standing in for a real failure.
-          setPublishPlanError(res.error)
+          setPublishPlanError(res)
           return
         }
         plannedNameRef.current = requestedName
@@ -829,58 +838,59 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
    * 2026-08-31 removal of the implicit `add -A` existed to prevent.
    */
   const commitAllHint = view.clean
-    ? 'nothing to commit'
+    ? tr.t('scm.menu.nothingToCommit')
     : view.isRepoRoot
-      ? 'stages everything first'
-      : 'stages everything in the WHOLE repository, including files outside this folder'
+      ? tr.t('scm.menu.stagesAll')
+      : tr.t('scm.menu.stagesWholeRepo')
   const overflow: MenuEntry[] = useMemo(() => {
     const noRemote = remote.state === 'no-remote'
     const out: MenuEntry[] = [
-      { id: 'refresh', label: 'Refresh', icon: 'refresh' },
-      { id: 'fetch', label: 'Fetch', icon: 'download', disabled: noRemote || !!busy, hint: noRemote ? 'no remote' : undefined },
-      { id: 'pull', label: 'Pull', icon: 'arrow-down', disabled: noRemote || !view.upstream || !!busy, hint: noRemote ? 'no remote' : !view.upstream ? 'no upstream' : undefined },
+      { id: 'refresh', label: tr.t('scm.head.refresh'), icon: 'refresh' },
+      { id: 'fetch', label: tr.t('scm.head.fetch'), icon: 'download', disabled: noRemote || !!busy, hint: noRemote ? tr.t('scm.head.noRemote') : undefined },
+      { id: 'pull', label: tr.t('scm.head.pull'), icon: 'arrow-down', disabled: noRemote || !view.upstream || !!busy, hint: noRemote ? tr.t('scm.head.noRemote') : !view.upstream ? tr.t('scm.head.noUpstream') : undefined },
       view.upstream || noRemote
-        ? { id: 'push', label: 'Push', icon: 'arrow-up', disabled: noRemote || !!busy, hint: noRemote ? 'no remote' : undefined }
-        : { id: 'publish', label: `Publish ${view.branch}`, icon: 'upload', disabled: !!busy },
-      { id: 'commit-all', label: 'Commit all changes…', icon: 'check', section: true, disabled: view.clean || !!busy, hint: commitAllHint },
-      { id: 'clone', label: 'Clone repository…', icon: 'download', section: true }
+        ? { id: 'push', label: tr.t('scm.head.push'), icon: 'arrow-up', disabled: noRemote || !!busy, hint: noRemote ? tr.t('scm.head.noRemote') : undefined }
+        : { id: 'publish', label: tr.tf('scm.menu.publish', { branch: tr.ltr(view.branch) }), icon: 'upload', disabled: !!busy },
+      { id: 'commit-all', label: tr.t('scm.menu.commitAllMore'), icon: 'check', section: true, disabled: view.clean || !!busy, hint: commitAllHint },
+      { id: 'clone', label: tr.t('scm.menu.clone'), icon: 'download', section: true }
     ]
-    if (noRemote) out.push({ id: 'connect', label: 'Connect to a server…', icon: 'globe' })
+    if (noRemote) out.push({ id: 'connect', label: tr.t('scm.menu.connect'), icon: 'globe' })
     if (view.merging) {
-      out.push({ id: 'merge-abort', label: 'Abort merge', icon: 'undo', section: true, danger: true })
-      out.push({ id: 'merge-continue', label: 'Finish merge', icon: 'check', disabled: view.conflicts.length > 0, hint: view.conflicts.length ? 'resolve conflicts first' : undefined })
+      out.push({ id: 'merge-abort', label: tr.t('scm.menu.mergeAbort'), icon: 'undo', section: true, danger: true })
+      out.push({ id: 'merge-continue', label: tr.t('scm.menu.mergeFinish'), icon: 'check', disabled: view.conflicts.length > 0, hint: view.conflicts.length ? tr.t('scm.menu.resolveFirst') : undefined })
     }
     return out
-  }, [remote.state, busy, view.upstream, view.branch, view.clean, view.merging, view.conflicts.length, commitAllHint])
+  }, [remote.state, busy, view.upstream, view.branch, view.clean, view.merging, view.conflicts.length, commitAllHint, tr])
 
   const onOverflow = useCallback(
     (id: string) => {
       if (!projectPath) return
+      const host = remote.host ? hostLabel(tr, remote.host) : forgeName
       switch (id) {
         case 'refresh': return refresh(true)
-        case 'fetch': return void run('fetch', () => window.studio.gitFetch(projectPath), `Fetched from ${remote.host || forgeName}.`)
-        case 'pull': return void run('pull', () => window.studio.gitPull(projectPath), 'Pulled the latest changes.')
-        case 'push': return void run('push', () => window.studio.gitPush(projectPath, false), `Pushed to ${remote.host || forgeName}.`)
+        case 'fetch': return void run('fetch', () => window.studio.gitFetch(projectPath), tr.tf('scm.toast.fetched', { host }))
+        case 'pull': return void run('pull', () => window.studio.gitPull(projectPath), tr.t('scm.toast.pulled'))
+        case 'push': return void run('push', () => window.studio.gitPush(projectPath, false), tr.tf('scm.toast.pushed', { host }))
         case 'publish': return publishBranch()
         case 'commit-all': return commit(true)
         case 'clone': return setCloneOpen(true)
         case 'connect': return setConnectOpen(true)
-        case 'merge-abort': return void run('merge-abort', () => window.studio.gitMergeAbort(projectPath), 'Merge abandoned.')
-        case 'merge-continue': return void run('merge-continue', () => window.studio.gitMergeContinue(projectPath), 'Merge finished.')
+        case 'merge-abort': return void run('merge-abort', () => window.studio.gitMergeAbort(projectPath), tr.t('scm.toast.mergeAborted'))
+        case 'merge-continue': return void run('merge-continue', () => window.studio.gitMergeContinue(projectPath), tr.t('scm.toast.mergeFinished'))
         default:
       }
     },
-    [projectPath, refresh, run, remote.host, forgeName, publishBranch, commit]
+    [projectPath, refresh, run, remote.host, forgeName, publishBranch, commit, tr]
   )
 
   const composerMenu: MenuEntry[] = useMemo(
     () => [
-      { id: 'commit-all', label: 'Commit all changes', icon: 'check', disabled: view.clean || !!busy, hint: commitAllHint },
-      { id: 'ai-commit', label: 'Write the message with AI', icon: 'sparkle', section: true, disabled: !!busy || view.clean },
-      { id: 'ai-pr', label: 'Draft a PR description', icon: 'file-text', disabled: !!busy || view.clean },
-      { id: 'ai-release', label: 'Draft release notes', icon: 'file-text', disabled: !!busy || view.clean }
+      { id: 'commit-all', label: tr.t('scm.menu.commitAll'), icon: 'check', disabled: view.clean || !!busy, hint: commitAllHint },
+      { id: 'ai-commit', label: tr.t('scm.menu.aiCommit'), icon: 'sparkle', section: true, disabled: !!busy || view.clean },
+      { id: 'ai-pr', label: tr.t('scm.menu.aiPr'), icon: 'file-text', disabled: !!busy || view.clean },
+      { id: 'ai-release', label: tr.t('scm.menu.aiRelease'), icon: 'file-text', disabled: !!busy || view.clean }
     ],
-    [view.clean, busy, commitAllHint]
+    [view.clean, busy, commitAllHint, tr]
   )
   const onComposerMenu = useCallback(
     (id: string) => {
@@ -896,15 +906,15 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
     const it = ctxMenu ? (itemsRef.current[indexOfKey(itemsRef.current, ctxMenu.key)] ?? null) : null
     if (it?.kind !== 'row') return []
     const n = actionTargets(itemsRef.current, selection, it.list).length || 1
-    const many = n > 1 ? ` (${n})` : ''
-    const out: MenuEntry[] = [{ id: 'open', label: 'Open in editor', icon: 'external-link', hint: '⌘↵' }]
-    if (it.list === 'unstaged') out.push({ id: 'act', label: `Stage${many}`, icon: 'plus', hint: 'Space' })
-    else if (it.list === 'staged') out.push({ id: 'act', label: `Unstage${many}`, icon: 'minus', hint: 'Space' })
-    else out.push({ id: 'act', label: `Mark resolved${many}`, icon: 'check' })
-    if (it.list === 'unstaged' && it.row.code !== '?') out.push({ id: 'discard', label: `Discard changes${many}`, icon: 'undo', danger: true, hint: '⌫' })
-    out.push({ id: 'copy', label: 'Copy path', icon: 'file', section: true })
+    const act = (k: string): string => (n > 1 ? tr.tf('scm.menu.counted', { action: tr.t(k), n }) : tr.t(k))
+    const out: MenuEntry[] = [{ id: 'open', label: tr.t('scm.menu.open'), icon: 'external-link', hint: key('↵') }]
+    if (it.list === 'unstaged') out.push({ id: 'act', label: act('scm.menu.stage'), icon: 'plus', hint: tr.t('scm.menu.space') })
+    else if (it.list === 'staged') out.push({ id: 'act', label: act('scm.menu.unstage'), icon: 'minus', hint: tr.t('scm.menu.space') })
+    else out.push({ id: 'act', label: act('scm.menu.resolve'), icon: 'check' })
+    if (it.list === 'unstaged' && it.row.code !== '?') out.push({ id: 'discard', label: act('scm.menu.discard'), icon: 'undo', danger: true, hint: '⌫' })
+    out.push({ id: 'copy', label: tr.t('scm.menu.copyPath'), icon: 'file', section: true })
     return out
-  }, [ctxMenu, selection])
+  }, [ctxMenu, selection, tr])
   const onCtx = useCallback(
     (id: string) => {
       const it = ctxMenu ? (itemsRef.current[indexOfKey(itemsRef.current, ctxMenu.key)] ?? null) : null
@@ -935,7 +945,7 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
     window.__scmPerf = perf
   }, [])
 
-  const blocker = commitBlocker(view, commitMsg, busy === 'commit')
+  const blocker = commitBlocker(view, commitMsg, busy === 'commit', tr)
 
   const cloneSheet = (
     <CloneSheet
@@ -960,22 +970,22 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
 
   if (!projectPath || (snap && !snap.isRepo)) {
     return (
-      <div className="scm panel-pane" ref={rootRef}>
+      <div className="scm panel-pane" dir={textDir} ref={rootRef}>
         <div className="scm-empty">
           <Icon name="git-branch" size={16} />
           <div className="scm-empty-text">
-            {!projectPath ? 'Open a project to see its changes, or clone one.' : 'This folder is not a git repository.'}
+            {!projectPath ? tr.t('scm.empty.noProject') : tr.t('scm.empty.notRepo')}
           </div>
           {!cloneOpen && !publishOpen && (
             <button type="button" className="btn btn-sm" onClick={() => { closePublish(); setCloneOpen(true) }}>
-              <Icon name="download" size={11} /> Clone repository…
+              <Icon name="download" size={11} /> {tr.t('scm.empty.clone')}
             </button>
           )}
           {/* Absent, never disabled, when the role lacks `createRepo` — the "no dead controls"
               rule. Needs a real folder open, so it never shows in the "no project" empty state. */}
           {projectPath && canCreateRepo && !cloneOpen && !publishOpen && (
             <button type="button" className="btn btn-primary" disabled={publishOpening} onClick={() => void openPublish()}>
-              <Icon name="upload" size={11} /> Publish this folder…
+              <Icon name="upload" size={11} /> {tr.t('scm.empty.publish')}
             </button>
           )}
         </div>
@@ -999,14 +1009,14 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
 
   if (!snap) {
     return (
-      <div className="scm panel-pane" ref={rootRef}>
-        <div className="scm-empty muted small">Reading git status…</div>
+      <div className="scm panel-pane" dir={textDir} ref={rootRef}>
+        <div className="scm-empty muted small">{tr.t('scm.empty.reading')}</div>
       </div>
     )
   }
 
   return (
-    <div className="scm panel-pane" ref={rootRef} data-wide={wide ? 'true' : 'false'}>
+    <div className="scm panel-pane" dir={textDir} ref={rootRef} data-wide={wide ? 'true' : 'false'}>
       <ScmHeader
         view={view}
         remote={remote}
@@ -1021,7 +1031,7 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
         onPublish={publishBranch}
         onOverflow={() => setOverflowOpen((v) => !v)}
       >
-        {overflowOpen && <Menu entries={overflow} onPick={onOverflow} onClose={() => setOverflowOpen(false)} ariaLabel="Source Control actions" />}
+        {overflowOpen && <Menu entries={overflow} onPick={onOverflow} onClose={() => setOverflowOpen(false)} ariaLabel={tr.t('scm.menu.label')} rtl={!!codeDir} />}
       </ScmHeader>
 
       {pickerOpen && (
@@ -1031,10 +1041,10 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
           loading={branchesLoading}
           busy={!!busy}
           onClose={() => setPickerOpen(false)}
-          onSwitch={(b) => { setPickerOpen(false); void run('checkout', () => window.studio.gitCheckout(projectPath, b, false), `Switched to ${b}.`) }}
-          onCreate={(b) => { setPickerOpen(false); void run('branch', () => window.studio.gitCheckout(projectPath, b, true), `Created branch ${b}.`) }}
+          onSwitch={(b) => { setPickerOpen(false); void run('checkout', () => window.studio.gitCheckout(projectPath, b, false), tr.tf('scm.toast.switched', { branch: tr.ltr(b) })) }}
+          onCreate={(b) => { setPickerOpen(false); void run('branch', () => window.studio.gitCheckout(projectPath, b, true), tr.tf('scm.toast.branchCreated', { branch: tr.ltr(b) })) }}
           onMerge={(b) => void merge(b)}
-          onDelete={(b) => void run('branch-delete', () => window.studio.gitBranchDelete(projectPath, b), `Deleted branch ${b}.`)}
+          onDelete={(b) => void run('branch-delete', () => window.studio.gitBranchDelete(projectPath, b), tr.tf('scm.toast.branchDeleted', { branch: tr.ltr(b) }))}
         />
       )}
 
@@ -1043,7 +1053,7 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
       {view.isIgnored && (
         <div className="scm-strip scm-strip-warn" role="status">
           <Icon name="alert" size={12} />
-          <span>This folder is listed in <code>.gitignore</code> — git tracks nothing in it, so an empty list does not mean your work is saved.</span>
+          <span>{fill(tr.t('scm.ignored'), { file: <code dir={codeDir}>.gitignore</code> })}</span>
         </div>
       )}
 
@@ -1087,14 +1097,16 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
           />
 
           {confirmDiscard && (
-            <div className="scm-strip scm-strip-warn" role="alertdialog" aria-label="Confirm discard">
+            <div className="scm-strip scm-strip-warn" role="alertdialog" aria-label={tr.t('scm.discard.label')}>
               <Icon name="alert" size={12} />
               <span>
-                Throw away your edits to {confirmDiscard.length === 1 ? <strong>{confirmDiscard[0]}</strong> : <strong>{confirmDiscard.length} files</strong>}? Undo can bring them back.
+                {fill(tr.t('scm.discard.ask'), {
+                  what: confirmDiscard.length === 1 ? <strong dir={codeDir}>{confirmDiscard[0]}</strong> : <strong>{tr.tn('scm.discard.files', confirmDiscard.length)}</strong>
+                })}
               </span>
               <span className="spacer" />
-              <button type="button" className="btn btn-sm btn-danger-ghost" autoFocus onClick={() => void performDiscard(confirmDiscard)}>Discard</button>
-              <button type="button" className="btn btn-sm" onClick={() => setConfirmDiscard(null)}>Keep</button>
+              <button type="button" className="btn btn-sm btn-danger-ghost" autoFocus onClick={() => void performDiscard(confirmDiscard)}>{tr.t('scm.discard.yes')}</button>
+              <button type="button" className="btn btn-sm" onClick={() => setConfirmDiscard(null)}>{tr.t('scm.discard.keep')}</button>
             </div>
           )}
 
@@ -1103,7 +1115,7 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
             rowHeight={ROW_H}
             focusKey={selection.focusKey}
             overscan={6}
-            ariaLabel="Changes"
+            ariaLabel={tr.t('scm.list.label')}
             onKeyDown={onListKey}
             onEnter={() => { if (!selection.focusKey && items.length) setSelection((s) => ({ ...s, focusKey: items[0].key })) }}
             onMounted={onMounted}
@@ -1124,13 +1136,13 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
           {draftText && (
             <div className="scm-draft-wrap">
               <div className="scm-draft-head">
-                <span className="scm-kicker">AI draft</span>
+                <span className="scm-kicker">{tr.t('scm.draft.title')}</span>
                 <span className="spacer" />
-                <button type="button" className="scm-icon-btn" aria-label="Close the draft" title="Close" onClick={() => setDraftText('')}>
+                <button type="button" className="scm-icon-btn" aria-label={tr.t('scm.draft.close')} title={tr.t('scm.close')} onClick={() => setDraftText('')}>
                   <Icon name="close" size={12} />
                 </button>
               </div>
-              <pre className="scm-draft">{draftText}</pre>
+              <pre className="scm-draft" dir={codeDir ? 'auto' : undefined}>{draftText}</pre>
             </div>
           )}
         </div>
@@ -1147,7 +1159,7 @@ export function GitPanel({ projectPath, providerId, model, onCloned, onMsg, onFi
         )}
       </div>
 
-      {ctxMenu && <Menu entries={ctxEntries} onPick={onCtx} onClose={() => setCtxMenu(null)} ariaLabel="File actions" at={{ x: ctxMenu.x, y: ctxMenu.y }} />}
+      {ctxMenu && <Menu entries={ctxEntries} onPick={onCtx} onClose={() => setCtxMenu(null)} ariaLabel={tr.t('scm.menu.fileLabel')} rtl={!!codeDir} at={{ x: ctxMenu.x, y: ctxMenu.y }} />}
     </div>
   )
 }

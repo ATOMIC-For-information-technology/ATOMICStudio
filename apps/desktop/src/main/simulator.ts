@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { errMessage } from './util'
+import { message, type Said } from '../shared/say'
 import type { SimulatorDevice, SimulatorResult } from '../shared/types'
 
 const run = promisify(execFile)
@@ -14,17 +15,21 @@ const run = promisify(execFile)
 
 const isMac = process.platform === 'darwin'
 
-async function xcrun(args: string[]): Promise<{ ok: boolean; stdout: string; error?: string }> {
-  if (!isMac) return { ok: false, stdout: '', error: 'iOS Simulator is only available on macOS.' }
+/** A refusal in English, with the language-neutral note the screen speaks it from. */
+const fail = (code: string, vars?: Said['vars']): { ok: false; error: string; said: Said[] } => {
+  const { message: error, said } = message(`@tools.err.${code}`, vars)
+  return { ok: false, error, said }
+}
+
+async function xcrun(args: string[]): Promise<{ ok: boolean; stdout: string; error?: string; said?: Said[] }> {
+  if (!isMac) return { ...fail('simMacOnly'), stdout: '' }
   try {
     const { stdout } = await run('xcrun', args, { maxBuffer: 8 * 1024 * 1024 })
     return { ok: true, stdout }
   } catch (e) {
     const msg = errMessage(e)
-    const friendly = /xcrun: error|unable to find utility|SimulatorKit|CoreSimulator/i.test(msg)
-      ? 'Xcode / iOS Simulator not found. Install Xcode from the App Store, then open it once.'
-      : msg
-    return { ok: false, stdout: '', error: friendly }
+    if (/xcrun: error|unable to find utility|SimulatorKit|CoreSimulator/i.test(msg)) return { ...fail('simNoXcode'), stdout: '' }
+    return { ok: false, stdout: '', error: msg }
   }
 }
 
@@ -64,7 +69,7 @@ async function bootSimulator(udid: string): Promise<SimulatorResult> {
   const boot = await xcrun(['simctl', 'boot', udid])
   // "Unable to boot device in current state: Booted" is fine — already running.
   if (!boot.ok && !/current state: Booted/i.test(boot.error ?? '')) {
-    return { ok: false, error: boot.error }
+    return { ok: false, error: boot.error, said: boot.said }
   }
   // Bring the Simulator app window to the front.
   await run('open', ['-a', 'Simulator']).catch(() => undefined)
@@ -77,12 +82,12 @@ export async function openUrl(udid: string, url: string): Promise<SimulatorResul
   const boot = await bootSimulator(udid)
   if (!boot.ok) return boot
   const res = await xcrun(['simctl', 'openurl', udid, url])
-  return res.ok ? { ok: true } : { ok: false, error: res.error }
+  return res.ok ? { ok: true } : { ok: false, error: res.error, said: res.said }
 }
 
 /** Capture a PNG screenshot of the booted simulator as a data URL (for in-app streaming). */
-export async function screenshot(udid: string): Promise<{ ok: boolean; dataUrl?: string; error?: string }> {
-  if (!isMac) return { ok: false, error: 'macOS only.' }
+export async function screenshot(udid: string): Promise<{ ok: boolean; dataUrl?: string; error?: string; said?: Said[] }> {
+  if (!isMac) return fail('macOnly')
   try {
     // `simctl io <udid> screenshot -` writes PNG bytes to stdout.
     const { stdout } = await run('xcrun', ['simctl', 'io', udid, 'screenshot', '--type=png', '-'], {

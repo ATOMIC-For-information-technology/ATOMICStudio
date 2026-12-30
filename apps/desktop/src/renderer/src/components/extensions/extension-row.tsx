@@ -1,6 +1,7 @@
 import React from 'react'
 import { Icon } from '../Icon'
 import type { ExtItem } from './types'
+import { useTranslation } from '../../i18n'
 
 interface Props {
   item: ExtItem
@@ -32,6 +33,7 @@ export function tileStyle(item: ExtItem): React.CSSProperties | undefined {
 }
 
 export function ExtensionRow({ item, selected, onSelect, action }: Props): React.JSX.Element {
+  const { t } = useTranslation()
   return (
     <div
       className={`ext-row ${selected ? 'selected' : ''}`}
@@ -57,7 +59,7 @@ export function ExtensionRow({ item, selected, onSelect, action }: Props): React
           {item.version && <span className="ext-version">{item.version}</span>}
         </div>
         <div className="ext-desc" title={item.description}>
-          {item.description || 'No description provided.'}
+          {item.description || t('tools.ext.noDescription')}
         </div>
         <div className="ext-line3">
           <span className="ext-publisher" title={item.publisher}>
@@ -66,8 +68,8 @@ export function ExtensionRow({ item, selected, onSelect, action }: Props): React
           {item.state && <span className={`ext-state ext-state-${item.tone ?? 'neutral'}`}>{item.state}</span>}
           {item.toggle ? (
             item.toggle.core ? (
-              <span className="ext-core-mark" title="Core module — always on">
-                <Icon name="lock" size={10} /> core
+              <span className="ext-core-mark" title={t('tools.ext.coreTitle')}>
+                <Icon name="lock" size={10} /> {t('tools.ext.core')}
               </span>
             ) : (
               <button
@@ -78,7 +80,7 @@ export function ExtensionRow({ item, selected, onSelect, action }: Props): React
                   item.toggle!.set(!item.toggle!.on)
                 }}
               >
-                {item.toggle.on ? 'Disable' : 'Enable'}
+                {t(item.toggle.on ? 'tools.ext.disable' : 'tools.ext.enable')}
               </button>
             )
           ) : action ? (

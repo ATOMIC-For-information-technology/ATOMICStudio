@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { detectHouseStyle } from './index-service'
 import * as fsService from './fs-service'
+import { inEnglish, type Said } from '../shared/say'
 
 /**
  * Generate tests — a DETERMINISTIC, offline test scaffolder (no model, $0, guaranteed output).
@@ -107,15 +108,17 @@ function pickRunner(root: string): TestRunner {
   return 'node'
 }
 
+const no = (code: string): { error: string; said: Said[] } => ({ error: inEnglish([{ code }]), said: [{ code }] })
+
 /** Gather everything and produce a test skeleton for one source file. Writes nothing. */
-export function scaffoldTest(root: string, srcRel: string): { path: string; content: string } | { error: string } {
-  if (!CODE_EXT.test(srcRel) || TEST_FILE.test(srcRel)) return { error: 'Pick a source file (not a test) to generate a test for.' }
+export function scaffoldTest(root: string, srcRel: string): { path: string; content: string } | { error: string; said: Said[] } {
+  if (!CODE_EXT.test(srcRel) || TEST_FILE.test(srcRel)) return no('tests.pickSource')
   // Read through fsService so safeResolve blocks a traversal path (../../outside) + size/binary caps.
   const read = fsService.readFile(root, srcRel)
-  if (!read.ok || read.content == null) return { error: read.error === 'too-large' ? 'That file is too large to scaffold a test for.' : 'Could not read that source file.' }
+  if (!read.ok || read.content == null) return no(read.error === 'too-large' ? 'tests.tooLarge' : 'tests.unreadable')
   const source = read.content
   const testRel = srcRel.slice(0, srcRel.lastIndexOf('.')) + '.test' + srcRel.slice(srcRel.lastIndexOf('.'))
-  if (existsSync(join(root, testRel))) return { error: 'A test for this file already exists — open it instead of overwriting.' }
+  if (existsSync(join(root, testRel))) return no('tests.exists')
 
   const names = exportedNames(source) // only what's actually exported → never a broken import
   const hs = detectHouseStyle(root)

@@ -65,7 +65,7 @@ export async function gitRemotesCached(projectPath: string): Promise<GitRemote[]
  * everyone else's branch, so it is caught before the commit, not after the push.
  */
 export async function gitCommit(projectPath: string, message: string, stageAll = false): Promise<GitResult> {
-  if (!message.trim()) return { ok: false, error: 'Write a short message describing the change.' }
+  if (!message.trim()) return { ok: false, error: 'Write a short message describing the change.', said: [{ code: '@scm.err.noMessage' }] }
   if (stageAll) {
     const add = await git(projectPath, 'add -A')
     if (add.code !== 0) return { ok: false, error: tail(add.output) }
@@ -82,7 +82,12 @@ export async function gitCommit(projectPath: string, message: string, stageAll =
   )]
   if (marked.length) {
     const more = marked.length > 3 ? ` +${marked.length - 3} more` : ''
-    return { ok: false, error: `Unresolved conflict markers in ${marked.slice(0, 3).join(', ')}${more}. Resolve them before committing.` }
+    const files = marked.slice(0, 3).join(', ')
+    return {
+      ok: false,
+      error: `Unresolved conflict markers in ${files}${more}. Resolve them before committing.`,
+      said: [marked.length > 3 ? { code: '@scm.err.markersMore', vars: { files, n: marked.length - 3 } } : { code: '@scm.err.markers', vars: { files } }]
+    }
   }
   // shellQuote, NOT JSON.stringify. This line used JSON.stringify, which is not a shell escape:
   // it emits DOUBLE quotes, and a POSIX shell still expands $(...), backticks and $VAR inside
@@ -112,7 +117,7 @@ export async function gitPush(projectPath: string, setUpstream = false): Promise
   const branch = head.output.trim()
   // A detached HEAD has no branch to publish, and 'HEAD' is not a ref anyone means to push.
   if (head.code !== 0 || !branch || branch === 'HEAD' || !isSafeRef(branch)) {
-    return { ok: false, error: 'There is no branch here to publish — check out a branch first.' }
+    return { ok: false, error: 'There is no branch here to publish — check out a branch first.', said: [{ code: '@scm.err.noBranch' }] }
   }
   const res = await git(projectPath, `push -u origin ${shellQuote(branch)}`, true)
   return res.code === 0 ? { ok: true } : { ok: false, error: tail(res.output) }
@@ -124,7 +129,7 @@ export async function gitPull(projectPath: string): Promise<GitResult> {
 }
 
 export async function gitCheckout(projectPath: string, branch: string, create: boolean): Promise<GitResult> {
-  if (!/^[\w./-]+$/.test(branch)) return { ok: false, error: 'Invalid branch name.' }
+  if (!/^[\w./-]+$/.test(branch)) return { ok: false, error: 'Invalid branch name.', said: [{ code: '@scm.err.badBranch' }] }
   const res = await git(projectPath, `checkout ${create ? '-b ' : ''}${branch}`)
   return res.code === 0 ? { ok: true } : { ok: false, error: tail(res.output) }
 }
@@ -265,7 +270,7 @@ export async function gitPathIgnored(projectPath: string, relPath: string): Prom
  */
 export async function gitStage(projectPath: string, relPaths: string[]): Promise<GitStageResult> {
   const safe = relPaths.filter(isSafeRelPath)
-  if (!safe.length) return { ok: false, error: 'Nothing valid to stage.', staged: 0 }
+  if (!safe.length) return { ok: false, error: 'Nothing valid to stage.', said: [{ code: '@scm.err.nothingToStage' }], staged: 0 }
   const res = await git(projectPath, `add -- ${safe.map(shellQuote).join(' ')}`)
   return res.code === 0 ? { ok: true, staged: safe.length } : { ok: false, error: tail(res.output), staged: 0 }
 }
@@ -279,7 +284,7 @@ export async function gitStage(projectPath: string, relPaths: string[]): Promise
  */
 export async function gitUnstage(projectPath: string, relPaths: string[]): Promise<GitStageResult> {
   const safe = relPaths.filter(isSafeRelPath)
-  if (!safe.length) return { ok: false, error: 'Nothing valid to unstage.', staged: 0 }
+  if (!safe.length) return { ok: false, error: 'Nothing valid to unstage.', said: [{ code: '@scm.err.nothingToUnstage' }], staged: 0 }
   const quoted = safe.map(shellQuote).join(' ')
   const res = await git(projectPath, `restore --staged -- ${quoted}`)
   if (res.code === 0) return { ok: true, staged: safe.length }
@@ -374,14 +379,14 @@ export async function gitBranches(projectPath: string): Promise<GitBranch[]> {
  * never a silent retry with -D when -d fails. That retry is how people lose work.
  */
 export async function gitBranchDelete(projectPath: string, branch: string, force = false): Promise<GitResult> {
-  if (!isSafeRef(branch)) return { ok: false, error: 'Invalid branch name.' }
+  if (!isSafeRef(branch)) return { ok: false, error: 'Invalid branch name.', said: [{ code: '@scm.err.badBranch' }] }
   const res = await git(projectPath, `branch ${force ? '-D' : '-d'} -- ${shellQuote(branch)}`)
   return res.code === 0 ? { ok: true } : { ok: false, error: tail(res.output) }
 }
 
 /** Update remote-tracking refs without touching the working tree. Prunes deleted branches. */
 export async function gitFetch(projectPath: string, remote?: string): Promise<GitResult> {
-  if (remote && !isSafeRef(remote)) return { ok: false, error: 'Invalid remote name.' }
+  if (remote && !isSafeRef(remote)) return { ok: false, error: 'Invalid remote name.', said: [{ code: '@scm.err.badRemote' }] }
   const res = await git(projectPath, `fetch --prune ${remote ? shellQuote(remote) : '--all'}`, true)
   return res.code === 0 ? { ok: true } : { ok: false, error: tail(res.output) }
 }
@@ -426,8 +431,8 @@ export async function gitInit(projectPath: string): Promise<GitResult> {
 
 /** Add or repoint a remote. Idempotent: an existing name is updated, not duplicated. */
 export async function gitRemoteAdd(projectPath: string, name: string, url: string): Promise<GitResult> {
-  if (!isSafeRef(name)) return { ok: false, error: 'Invalid remote name.' }
-  if (!isSafeGitUrl(url)) return { ok: false, error: 'That does not look like a git URL.' }
+  if (!isSafeRef(name)) return { ok: false, error: 'Invalid remote name.', said: [{ code: '@scm.err.badRemote' }] }
+  if (!isSafeGitUrl(url)) return { ok: false, error: 'That does not look like a git URL.', said: [{ code: '@scm.err.badUrl' }] }
   const existing = await gitRemotes(projectPath)
   const verb = existing.some((r) => r.name === name) ? 'set-url' : 'add'
   const res = await git(projectPath, `remote ${verb} -- ${shellQuote(name)} ${shellQuote(url.trim())}`)
@@ -440,11 +445,11 @@ export async function gitRemoteAdd(projectPath: string, name: string, url: strin
  * first-class citizen alongside a GitHub HTTPS URL, with no special case for either.
  */
 export async function gitClone(url: string, destDir: string, name?: string): Promise<GitResult & { path?: string }> {
-  if (!isSafeGitUrl(url)) return { ok: false, error: 'That does not look like a git URL.' }
+  if (!isSafeGitUrl(url)) return { ok: false, error: 'That does not look like a git URL.', said: [{ code: '@scm.err.badUrl' }] }
   const leaf = (name?.trim() || basename(url.trim().replace(/\/+$/, ''), '.git')).replace(/[^\w.-]/g, '')
-  if (!leaf) return { ok: false, error: 'Could not work out a folder name for that URL.' }
+  if (!leaf) return { ok: false, error: 'Could not work out a folder name for that URL.', said: [{ code: '@scm.err.noFolderName' }] }
   const target = join(destDir, leaf)
-  if (existsSync(target)) return { ok: false, error: `${target} already exists.` }
+  if (existsSync(target)) return { ok: false, error: `${target} already exists.`, said: [{ code: '@scm.err.exists', vars: { path: target } }] }
   const res = await git(destDir, `clone -- ${shellQuote(url.trim())} ${shellQuote(target)}`, true)
   if (res.code !== 0) return { ok: false, error: tail(res.output) }
   return { ok: true, path: target }
@@ -469,7 +474,7 @@ export async function gitConflicts(projectPath: string): Promise<string[]> {
  * show a red failure toast at the exact moment the user needs to start working.
  */
 export async function gitMerge(projectPath: string, branch: string): Promise<GitMergeResult> {
-  if (!isSafeRef(branch)) return { ok: false, error: 'Invalid branch name.', conflicts: [] }
+  if (!isSafeRef(branch)) return { ok: false, error: 'Invalid branch name.', said: [{ code: '@scm.err.badBranch' }], conflicts: [] }
   const res = await git(projectPath, `merge --no-edit -- ${shellQuote(branch)}`)
   if (res.code === 0) return { ok: true, conflicts: [] }
   const conflicts = await gitConflicts(projectPath)
@@ -487,7 +492,7 @@ export async function gitMergeAbort(projectPath: string): Promise<GitResult> {
  * has ever meant to git — there is no separate resolve state to set.
  */
 export async function gitResolveFile(projectPath: string, relPath: string): Promise<GitResult> {
-  if (!isSafeRelPath(relPath)) return { ok: false, error: 'Invalid path.' }
+  if (!isSafeRelPath(relPath)) return { ok: false, error: 'Invalid path.', said: [{ code: '@scm.err.badPath' }] }
   const res = await git(projectPath, `add -- ${shellQuote(relPath)}`)
   return res.code === 0 ? { ok: true } : { ok: false, error: tail(res.output) }
 }
@@ -495,7 +500,7 @@ export async function gitResolveFile(projectPath: string, relPath: string): Prom
 /** Finish a merge once every conflict is staged. Refuses while any remain. */
 export async function gitMergeContinue(projectPath: string): Promise<GitResult> {
   const left = await gitConflicts(projectPath)
-  if (left.length) return { ok: false, error: `${left.length} file${left.length === 1 ? '' : 's'} still need resolving.` }
+  if (left.length) return { ok: false, error: `${left.length} file${left.length === 1 ? '' : 's'} still need resolving.`, said: [{ code: '@scm.err.stillConflicts', vars: { n: left.length } }] }
   const res = await git(projectPath, 'commit --no-edit')
   return res.code === 0 ? { ok: true } : { ok: false, error: tail(res.output) }
 }

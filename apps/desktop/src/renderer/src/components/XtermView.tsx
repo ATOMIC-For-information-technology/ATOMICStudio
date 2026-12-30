@@ -3,6 +3,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { currentXtermTheme, onThemeApplied } from '../theme'
+import { useTranslation } from '../i18n'
 
 interface Props {
   /** PTY session id this view is attached to, or null while it's still starting. */
@@ -30,6 +31,8 @@ export function XtermView({ ptyId, visible, onReady }: Props): React.JSX.Element
   const term = useRef<Terminal | null>(null)
   const fit = useRef<FitAddon | null>(null)
   const onReadyRef = useRef(onReady)
+  const { t: say, locale, codeDir } = useTranslation()
+  const inputLabel = useRef<string | null>(null)
   onReadyRef.current = onReady
 
   useEffect(() => {
@@ -127,5 +130,20 @@ export function XtermView({ ptyId, visible, onReady }: Props): React.JSX.Element
     return () => clearTimeout(id)
   }, [visible, ptyId])
 
-  return <div className="xterm-host" ref={hostRef} />
+  /* xterm names its own input box "Terminal input" for screen readers. Only the Arabic screen renames
+     it; switching back restores whatever xterm had written. */
+  useEffect(() => {
+    const box = term.current?.textarea
+    if (!box) return
+    if (locale === 'ar') {
+      inputLabel.current ??= box.getAttribute('aria-label')
+      box.setAttribute('aria-label', say('tools.terminal.input'))
+    } else if (inputLabel.current !== null) {
+      box.setAttribute('aria-label', inputLabel.current)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `say` changes only with the language
+  }, [locale])
+
+  // A terminal is a grid of cells: always left-to-right, whatever the page around it does.
+  return <div className="xterm-host" ref={hostRef} dir={codeDir} />
 }

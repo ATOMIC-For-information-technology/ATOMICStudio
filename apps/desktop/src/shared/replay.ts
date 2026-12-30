@@ -1,4 +1,5 @@
 import type { AgentTask, LedgerEntry, ReplayEvent, UndoHistoryEntry } from './types'
+import type { Translator } from '../renderer/src/i18n/core'
 
 /**
  * Development Replay — fold the project's evidence trails into one ordered story:
@@ -15,7 +16,7 @@ export function foldReplay(input: {
   history: UndoHistoryEntry[]
   finished: AgentTask[]
   project: string
-}): ReplayEvent[] {
+}, tr?: Translator): ReplayEvent[] {
   const events: ReplayEvent[] = []
   const underProject = input.project.endsWith('/') ? input.project : input.project + '/'
   const underP = (f: string): boolean => f === input.project || f.startsWith(underProject)
@@ -32,7 +33,7 @@ export function foldReplay(input: {
   })
   for (const t of input.finished) {
     if (t.projectPath !== input.project) continue
-    events.push({ ts: t.endedAt ?? t.startedAt, kind: 'agent-run', title: t.instruction, detail: `${t.status} · ${t.turns} turn${t.turns === 1 ? '' : 's'}` })
+    events.push({ ts: t.endedAt ?? t.startedAt, kind: 'agent-run', title: t.instruction, detail: tr ? `${tr.t(`insight.replay.status.${t.status}`)} · ${tr.tn('insight.replay.turns', t.turns)}` : `${t.status} · ${t.turns} turn${t.turns === 1 ? '' : 's'}` })
   }
   return events.sort((a, b) => b.ts - a.ts)
 }

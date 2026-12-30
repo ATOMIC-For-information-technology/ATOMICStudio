@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { validRepoName } from '../shared/gitnames'
+import type { Said } from '../shared/say'
 import type { GitServer, PreflightResult, PreflightStep, PublishPlan, PublishResult, RemoteConfig } from '../shared/types'
 import { audit } from './audit'
 import { gitCommit, gitInfo, gitInit, gitPush, gitRemoteAdd, gitWorkingStat } from './git-core'
@@ -103,11 +104,11 @@ interface ControlPlaneRepo {
  * The URL comes back FROM THE SERVER and is used verbatim. Rebuilding it here from host + root is
  * how the port went missing: the server knows its own SSH port and the client is guessing.
  */
-async function createManagedRepo(name: string): Promise<{ ok: boolean; url?: string; error?: string }> {
+async function createManagedRepo(name: string): Promise<{ ok: boolean; url?: string; error?: string; said?: Said[] }> {
   const cp = controlPlane()
-  if (!cp) return { ok: false, error: 'This seat is managed, but no company server is configured.' }
+  if (!cp) return { ok: false, error: 'This seat is managed, but no company server is configured.', said: [{ code: '@scm.err.noCompanyServer' }] }
   const token = await ensureAccessToken()
-  if (!token) return { ok: false, error: 'Sign in to your company server first.' }
+  if (!token) return { ok: false, error: 'Sign in to your company server first.', said: [{ code: '@scm.err.signInFirst' }] }
   let res: Response
   try {
     res = await fetch(`${cp}/v1/repos`, {
@@ -123,7 +124,8 @@ async function createManagedRepo(name: string): Promise<{ ok: boolean; url?: str
       body: JSON.stringify({ name })
     })
   } catch (e) {
-    return { ok: false, error: `Studio could not reach the company server: ${e instanceof Error ? e.message : String(e)}` }
+    const reason = e instanceof Error ? e.message : String(e)
+    return { ok: false, error: `Studio could not reach the company server: ${reason}`, said: [{ code: '@scm.err.companyUnreachable', vars: { reason } }] }
   }
   let body: ControlPlaneRepo = {}
   try {
@@ -132,14 +134,15 @@ async function createManagedRepo(name: string): Promise<{ ok: boolean; url?: str
     /* an empty or non-JSON body is covered by the status below */
   }
   if (res.status === 409) {
-    return { ok: false, error: `A repository called ${name} already exists on this server — clone it instead.` }
+    return { ok: false, error: `A repository called ${name} already exists on this server — clone it instead.`, said: [{ code: '@scm.err.repoTaken', vars: { name } }] }
   }
-  if (res.status === 401) return { ok: false, error: 'Your company sign-in has expired. Sign in again.' }
+  if (res.status === 401) return { ok: false, error: 'Your company sign-in has expired. Sign in again.', said: [{ code: '@scm.err.signInExpired' }] }
   if (res.status === 403) {
-    return { ok: false, error: body.error || 'Your role on this server cannot create repositories.' }
+    // The server's own words are passed on as they are; only Studio's fallback has a translation.
+    return { ok: false, error: body.error || 'Your role on this server cannot create repositories.', ...(body.error ? {} : { said: [{ code: '@scm.err.roleCannotCreate' }] }) }
   }
-  if (!res.ok) return { ok: false, error: body.error || `The company server refused (${res.status}).` }
-  if (!body.url) return { ok: false, error: 'The company server created the repository but returned no clone URL.' }
+  if (!res.ok) return { ok: false, error: body.error || `The company server refused (${res.status}).`, ...(body.error ? {} : { said: [{ code: '@scm.err.companyRefused', vars: { status: res.status } }] }) }
+  if (!body.url) return { ok: false, error: 'The company server created the repository but returned no clone URL.', said: [{ code: '@scm.err.noCloneUrl' }] }
   return { ok: true, url: body.url }
 }
 
@@ -156,14 +159,14 @@ export async function preflight(s: GitServer): Promise<PreflightResult> {
     if (/REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(out)) {
       // We reached SOMETHING at that address — that is exactly why this is alarming rather than
       // a connection problem. Never suggest clearing known_hosts; the right answer may be to stop.
-      steps.push({ id: 'reach', ok: true, detail: `reached ${s.host}` })
-      steps.push({ id: 'auth', ok: false, detail: 'the host key changed since last time' })
+      steps.push({ id: 'reach', ok: true, detail: `reached ${s.host}`, said: [{ code: '@scm.step.reached', vars: { host: s.host } }] })
+      steps.push({ id: 'auth', ok: false, detail: 'the host key changed since last time', said: [{ code: '@scm.step.hostKeyChanged' }] })
       return { ok: false, steps, remedy: { kind: 'host-key-changed' } }
     }
 
     if (/Permission denied|No supported authentication|Too many authentication/i.test(out)) {
-      steps.push({ id: 'reach', ok: true, detail: `reached ${s.host}` })
-      steps.push({ id: 'auth', ok: false, detail: 'the server refused the key' })
+      steps.push({ id: 'reach', ok: true, detail: `reached ${s.host}`, said: [{ code: '@scm.step.reached', vars: { host: s.host } }] })
+      steps.push({ id: 'auth', ok: false, detail: 'the server refused the key', said: [{ code: '@scm.step.keyRefused' }] })
       return {
         ok: false,
         steps,
@@ -171,12 +174,13 @@ export async function preflight(s: GitServer): Promise<PreflightResult> {
       }
     }
 
-    steps.push({ id: 'reach', ok: false, detail: firstLine(out) || `could not reach ${s.host}` })
+    const why = firstLine(out)
+    steps.push({ id: 'reach', ok: false, detail: why || `could not reach ${s.host}`, ...(why ? {} : { said: [{ code: '@scm.step.notReached', vars: { host: s.host } }] }) })
     return { ok: false, steps, remedy: { kind: 'unreachable' } }
   }
 
-  steps.push({ id: 'reach', ok: true, detail: `reached ${s.host}` })
-  steps.push({ id: 'auth', ok: true, detail: `signed in as ${s.sshUser}` })
+  steps.push({ id: 'reach', ok: true, detail: `reached ${s.host}`, said: [{ code: '@scm.step.reached', vars: { host: s.host } }] })
+  steps.push({ id: 'auth', ok: true, detail: `signed in as ${s.sshUser}`, said: [{ code: '@scm.step.signedIn', vars: { user: s.sshUser } }] })
 
   if (isManaged()) {
     // A managed seat has no writable repository root and no business running `command -v git` —
@@ -185,19 +189,25 @@ export async function preflight(s: GitServer): Promise<PreflightResult> {
     const cp = controlPlane()
     const token = await ensureAccessToken()
     if (!cp || !token) {
-      steps.push({ id: 'control', ok: false, detail: 'not signed in to the company server' })
+      steps.push({ id: 'control', ok: false, detail: 'not signed in to the company server', said: [{ code: '@scm.step.notSignedIn' }] })
       return { ok: false, steps, remedy: { kind: 'not-signed-in' } }
     }
     try {
       const me = await fetch(`${cp}/v1/me`, { headers: { Authorization: `Bearer ${token}` } })
       if (!me.ok) {
-        steps.push({ id: 'control', ok: false, detail: `the company server answered ${me.status}` })
+        steps.push({ id: 'control', ok: false, detail: `the company server answered ${me.status}`, said: [{ code: '@scm.step.answered', vars: { status: me.status } }] })
         return { ok: false, steps, remedy: { kind: me.status === 403 ? 'not-permitted' : 'not-signed-in' } }
       }
       const who = (await me.json()) as { role?: string; name?: string }
-      steps.push({ id: 'control', ok: true, detail: `the company server knows you as ${who.name ?? 'you'} (${who.role ?? 'no role'})` })
+      steps.push({
+        id: 'control',
+        ok: true,
+        detail: `the company server knows you as ${who.name ?? 'you'} (${who.role ?? 'no role'})`,
+        said: [{ code: '@scm.step.knows', vars: { name: who.name ?? [{ code: '@scm.step.you' }], role: who.role ?? [{ code: '@scm.step.noRole' }] } }]
+      })
     } catch (e) {
-      steps.push({ id: 'control', ok: false, detail: firstLine(e instanceof Error ? e.message : String(e)) || 'the company server did not answer' })
+      const why = firstLine(e instanceof Error ? e.message : String(e))
+      steps.push({ id: 'control', ok: false, detail: why || 'the company server did not answer', ...(why ? {} : { said: [{ code: '@scm.step.silent' }] }) })
       return { ok: false, steps, remedy: { kind: 'not-signed-in' } }
     }
     return { ok: true, steps }
@@ -205,18 +215,18 @@ export async function preflight(s: GitServer): Promise<PreflightResult> {
 
   const writable = await sshRun(cfg, `test -w ${rq(s.root)}`)
   if (writable.code !== 0) {
-    steps.push({ id: 'writable', ok: false, detail: `${s.root} is missing or not writable` })
+    steps.push({ id: 'writable', ok: false, detail: `${s.root} is missing or not writable`, said: [{ code: '@scm.step.notWritable', vars: { path: s.root } }] })
     return { ok: false, steps, remedy: { kind: 'not-writable', command: `mkdir -p ${rq(s.root)}` } }
   }
-  steps.push({ id: 'writable', ok: true, detail: `${s.root} is writable` })
+  steps.push({ id: 'writable', ok: true, detail: `${s.root} is writable`, said: [{ code: '@scm.step.writable', vars: { path: s.root } }] })
 
   const git = await sshRun(cfg, 'command -v git')
   if (git.code !== 0) {
-    steps.push({ id: 'git', ok: false, detail: 'git is not installed on the server' })
+    steps.push({ id: 'git', ok: false, detail: 'git is not installed on the server', said: [{ code: '@scm.step.noGit' }] })
     // No distro detection: guessing the package manager wrong is worse than not guessing.
     return { ok: false, steps, remedy: { kind: 'no-git' } }
   }
-  steps.push({ id: 'git', ok: true, detail: 'git is installed' })
+  steps.push({ id: 'git', ok: true, detail: 'git is installed', said: [{ code: '@scm.step.hasGit' }] })
 
   return { ok: true, steps }
 }
@@ -264,9 +274,9 @@ export function planRepo(s: GitServer, name: string): { url: string; command: st
 export async function createBareRepo(
   s: GitServer,
   name: string
-): Promise<{ ok: boolean; url?: string; error?: string }> {
+): Promise<{ ok: boolean; url?: string; error?: string; said?: Said[] }> {
   if (!validRepoName(name)) {
-    return { ok: false, error: `"${name}" is not a valid repository name — use letters, numbers, dot, dash or underscore.` }
+    return { ok: false, error: `"${name}" is not a valid repository name — use letters, numbers, dot, dash or underscore.`, said: [{ code: '@scm.err.badRepoName', vars: { name } }] }
   }
 
   // MANAGED: the control plane creates it. This branch is FIRST and unconditional — a managed seat
@@ -283,13 +293,14 @@ export async function createBareRepo(
 
   const taken = await sshRun(cfg, `test -e ${rq(dir)}`)
   if (taken.code === 0) {
-    return { ok: false, error: `A repository called ${name} already exists on this server — clone it instead.` }
+    return { ok: false, error: `A repository called ${name} already exists on this server — clone it instead.`, said: [{ code: '@scm.err.repoTaken', vars: { name } }] }
   }
 
   const { url, command } = planRepo(s, name)
   const res = await sshRun(cfg, command)
   if (res.code !== 0) {
-    return { ok: false, error: firstLine(res.output) || `could not create ${name} on ${s.host}` }
+    const why = firstLine(res.output)
+    return { ok: false, error: why || `could not create ${name} on ${s.host}`, ...(why ? {} : { said: [{ code: '@scm.err.createFailed', vars: { name, host: s.host } }] }) }
   }
   audit('git-provision-create', `${s.sshUser}@${s.host}:${dir}`)
   return { ok: true, url }
@@ -371,16 +382,16 @@ export async function publishPlan(s: GitServer, projectPath: string, name: strin
  */
 export async function publishRun(s: GitServer, projectPath: string, name: string): Promise<PublishResult> {
   const created = await createBareRepo(s, name)
-  if (!created.ok || !created.url) return { ok: false, pushed: false, error: created.error }
+  if (!created.ok || !created.url) return { ok: false, pushed: false, error: created.error, said: created.said }
 
   const info = await gitInfo(projectPath)
   if (!info.isRepo) {
     const init = await gitInit(projectPath)
-    if (!init.ok) return { ok: false, pushed: false, error: init.error }
+    if (!init.ok) return { ok: false, pushed: false, error: init.error, said: init.said }
   }
 
   const remote = await gitRemoteAdd(projectPath, 'origin', created.url)
-  if (!remote.ok) return { ok: false, pushed: false, error: remote.error }
+  if (!remote.ok) return { ok: false, pushed: false, error: remote.error, said: remote.said }
 
   // Ask GIT whether there is anything to commit, not the filesystem. This used to be
   // `!hasAnyFile(projectPath)`, which counted any directory entry other than `.git` as "a file" —
@@ -399,10 +410,10 @@ export async function publishRun(s: GitServer, projectPath: string, name: string
   // Belt and braces: `gitWorkingStat` above should already have caught the "nothing to commit"
   // case, but tolerate it here too rather than surface it as a failure if it ever slips through.
   if (!commit.ok && !/nothing to commit/i.test(commit.error ?? '')) {
-    return { ok: false, pushed: false, error: commit.error }
+    return { ok: false, pushed: false, error: commit.error, said: commit.said }
   }
   const push = await gitPush(projectPath, true)
-  if (!push.ok) return { ok: false, url: created.url, pushed: false, error: push.error }
+  if (!push.ok) return { ok: false, url: created.url, pushed: false, error: push.error, said: push.said }
   return { ok: true, url: created.url, pushed: true }
 }
 

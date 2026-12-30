@@ -1,5 +1,7 @@
 import React from 'react'
 import { Icon } from '../Icon'
+import { useTranslation } from '../../i18n'
+import { hostLabel } from './wording'
 import type { GitView, RemoteView } from './derive'
 
 interface Props {
@@ -28,13 +30,15 @@ interface Props {
  * plain `git push` fails there and a button that reliably errors is worse than none.
  */
 export function ScmHeader(p: Props): React.JSX.Element {
+  const { t, tf, tn, tr } = useTranslation()
   const v = p.view
+  const host = hostLabel(tr, p.remote.host)
   const anyBusy = !!p.busy
   const noRemote = p.remote.state === 'no-remote'
   const canPull = !noRemote && !!v.upstream && !v.merging && !v.rebasing
   const publish = !noRemote && !v.upstream && !v.detached
 
-  const branchLabel = v.detached ? 'detached HEAD' : v.branch || (v.initial ? 'no commits yet' : 'HEAD')
+  const branchLabel = v.detached ? t('scm.head.detached') : v.branch ? tr.ltr(v.branch) : v.initial ? t('scm.head.noCommits') : tr.ltr('HEAD')
   return (
     <div className="scm-head">
       <button
@@ -42,7 +46,7 @@ export function ScmHeader(p: Props): React.JSX.Element {
         className="scm-branch"
         aria-haspopup="dialog"
         aria-expanded={p.pickerOpen}
-        title={v.detached ? 'Detached HEAD — check out a branch to commit on one' : `On ${branchLabel} — switch, create, merge or delete branches`}
+        title={v.detached ? t('scm.head.detachedTitle') : tf('scm.head.branchTitle', { branch: branchLabel })}
         disabled={anyBusy || v.merging}
         onClick={p.onBranch}
       >
@@ -52,27 +56,27 @@ export function ScmHeader(p: Props): React.JSX.Element {
       </button>
 
       {v.upstream ? (
-        <span className="scm-track" title={`Tracking ${v.upstream}`}>
+        <span className="scm-track" title={tf('scm.head.tracking', { branch: tr.ltr(v.upstream) })}>
           {v.ahead > 0 && <span className="scm-track-ahead"><Icon name="arrow-up" size={10} />{v.ahead}</span>}
           {v.behind > 0 && <span className="scm-track-behind"><Icon name="arrow-down" size={10} />{v.behind}</span>}
-          {v.ahead === 0 && v.behind === 0 && <span className="muted">up to date</span>}
+          {v.ahead === 0 && v.behind === 0 && <span className="muted">{t('scm.head.upToDate')}</span>}
         </span>
       ) : (
-        <span className="scm-track muted" title={noRemote ? 'No remote is configured' : 'This branch has no upstream yet — Publish sets one'}>
-          {v.initial ? '' : noRemote ? 'no remote' : v.detached ? '' : 'no upstream'}
+        <span className="scm-track muted" title={noRemote ? t('scm.head.noRemoteTitle') : t('scm.head.noUpstreamTitle')}>
+          {v.initial ? '' : noRemote ? t('scm.head.noRemote') : v.detached ? '' : t('scm.head.noUpstream')}
         </span>
       )}
 
       <span className="spacer" />
 
-      <button type="button" className="scm-icon-btn" aria-label="Refresh" title="Refresh (re-read git status)" disabled={p.busy === 'refresh'} onClick={p.onRefresh}>
+      <button type="button" className="scm-icon-btn" aria-label={t('scm.head.refresh')} title={t('scm.head.refreshTitle')} disabled={p.busy === 'refresh'} onClick={p.onRefresh}>
         <Icon name="refresh" size={12} />
       </button>
       <button
         type="button"
         className="scm-icon-btn"
-        aria-label="Fetch"
-        title={noRemote ? 'Fetch — no remote configured' : `Fetch from ${p.remote.host} without changing your files`}
+        aria-label={t('scm.head.fetch')}
+        title={noRemote ? t('scm.head.fetchNoRemote') : tf('scm.head.fetchTitle', { host })}
         disabled={anyBusy || noRemote}
         onClick={p.onFetch}
       >
@@ -81,8 +85,8 @@ export function ScmHeader(p: Props): React.JSX.Element {
       <button
         type="button"
         className="scm-icon-btn"
-        aria-label="Pull"
-        title={noRemote ? 'Pull — no remote configured' : !v.upstream ? 'Pull — this branch has no upstream yet' : v.merging ? 'Pull — finish the merge first' : `Pull ${v.behind ? `${v.behind} new commit${v.behind === 1 ? '' : 's'}` : 'the latest'} from ${p.remote.host}`}
+        aria-label={t('scm.head.pull')}
+        title={noRemote ? t('scm.head.pullNoRemote') : !v.upstream ? t('scm.head.pullNoUpstream') : v.merging ? t('scm.head.pullMerging') : v.behind ? tn('scm.head.pullNew', v.behind, { host }) : tf('scm.head.pullLatest', { host })}
         disabled={anyBusy || !canPull}
         onClick={p.onPull}
       >
@@ -92,8 +96,8 @@ export function ScmHeader(p: Props): React.JSX.Element {
         <button
           type="button"
           className="scm-icon-btn scm-icon-accent"
-          aria-label="Publish branch"
-          title={`Publish ${v.branch} to ${p.remote.host} (push -u)`}
+          aria-label={t('scm.head.publish')}
+          title={tf('scm.head.publishTitle', { branch: tr.ltr(v.branch), host })}
           disabled={anyBusy}
           onClick={p.onPublish}
         >
@@ -103,8 +107,8 @@ export function ScmHeader(p: Props): React.JSX.Element {
         <button
           type="button"
           className={`scm-icon-btn${v.ahead > 0 ? ' scm-icon-accent' : ''}`}
-          aria-label="Push"
-          title={noRemote ? 'Push — no remote configured. Use Connect… below or the ⋯ menu.' : v.detached ? 'Push — check out a branch first' : `Push ${v.ahead ? `${v.ahead} commit${v.ahead === 1 ? '' : 's'}` : ''} to ${p.remote.host}`}
+          aria-label={t('scm.head.push')}
+          title={noRemote ? t('scm.head.pushNoRemote') : v.detached ? t('scm.head.pushDetached') : v.ahead ? tn('scm.head.pushNew', v.ahead, { host }) : tf('scm.head.pushTitle', { host })}
           disabled={anyBusy || noRemote || v.detached}
           onClick={p.onPush}
         >
@@ -115,10 +119,10 @@ export function ScmHeader(p: Props): React.JSX.Element {
         <button
           type="button"
           className="scm-icon-btn"
-          aria-label="More actions"
+          aria-label={t('scm.head.more')}
           aria-haspopup="menu"
           aria-expanded={p.overflowOpen}
-          title="More actions"
+          title={t('scm.head.more')}
           onClick={p.onOverflow}
         >
           <Icon name="ellipsis" size={12} />

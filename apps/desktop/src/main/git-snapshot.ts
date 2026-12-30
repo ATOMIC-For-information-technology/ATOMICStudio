@@ -5,6 +5,7 @@ import { git, shellQuote, tail, isSafeRelPath, gitProcessCount, DIFF_CAPTURE } f
 import { parsePorcelainV2 } from '../shared/git-porcelain'
 import { parseUnifiedDiff } from '../shared/unidiff'
 import { parseConflicts } from '../shared/conflicts'
+import type { Said } from '../shared/say'
 import type { GitDiffMode, GitFileDiff, GitSnapshot } from '../shared/types'
 
 /**
@@ -251,18 +252,18 @@ const MAX_DIFF_LINES = 4000
  * already carries conflict decorations — is the place to resolve them.
  */
 export async function gitDiffFile(projectPath: string, relPath: string, mode: GitDiffMode, orig?: string): Promise<GitFileDiff> {
-  const bad = (error: string): GitFileDiff => ({ mode, lines: [], added: 0, removed: 0, binary: false, truncated: false, error })
-  if (!isSafeRelPath(relPath) || (orig !== undefined && !isSafeRelPath(orig))) return bad('Invalid path.')
+  const bad = (error: string, said?: Said[]): GitFileDiff => ({ mode, lines: [], added: 0, removed: 0, binary: false, truncated: false, error, ...(said ? { said } : {}) })
+  if (!isSafeRelPath(relPath) || (orig !== undefined && !isSafeRelPath(orig))) return bad('Invalid path.', [{ code: '@scm.err.badPath' }])
 
   if (mode === 'untracked' || mode === 'conflict') {
     const root = resolve(projectPath)
     const abs = resolve(root, relPath)
-    if (abs !== root && !abs.startsWith(root + sep)) return bad('Invalid path.')
+    if (abs !== root && !abs.startsWith(root + sep)) return bad('Invalid path.', [{ code: '@scm.err.badPath' }])
     let buf: Buffer
     try {
       buf = readFileSync(abs)
     } catch {
-      return bad('Could not read the file.')
+      return bad('Could not read the file.', [{ code: '@scm.err.unreadable' }])
     }
     const binary = buf.subarray(0, 8192).includes(0)
     if (mode === 'conflict') {
@@ -283,7 +284,10 @@ export async function gitDiffFile(projectPath: string, relPath: string, mode: Gi
   const spec = orig ? `${shellQuote(relPath)} ${shellQuote(orig)}` : shellQuote(relPath)
   const verb = mode === 'staged' ? 'diff --cached' : 'diff'
   const res = await git(projectPath, `-c core.quotePath=false ${verb} --no-color --no-ext-diff --find-renames -U3 -- ${spec}`, false, DIFF_CAPTURE)
-  if (res.code !== 0) return bad(tail(res.output) || 'git diff failed.')
+  if (res.code !== 0) {
+    const raw = tail(res.output)
+    return raw ? bad(raw) : bad('git diff failed.', [{ code: '@scm.err.diffFailed' }])
+  }
   const parsed = parseUnifiedDiff(res.output, MAX_DIFF_LINES)
   return { mode, lines: parsed.lines, added: parsed.added, removed: parsed.removed, binary: parsed.binary, truncated: parsed.truncated || res.truncated }
 }

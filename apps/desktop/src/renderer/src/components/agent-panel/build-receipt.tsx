@@ -1,6 +1,7 @@
 import React from 'react'
 import { Icon } from '../Icon'
 import type { BuildReceipt } from '../../../../shared/types'
+import { useTranslation } from '../../i18n'
 
 interface Props {
   receipt: BuildReceipt
@@ -39,19 +40,20 @@ export function BuildReceiptCard({ receipt, onRollback, rollingBack }: Props): R
   const { checks, files, tokens } = receipt
   const allPassed = checks.ran > 0 && checks.passed === checks.ran
   const anyFailed = checks.ran > 0 && checks.passed < checks.ran
+  const { t, tf, tn, tr, codeDir } = useTranslation()
 
   return (
     <div className="receipt">
       <div className="receipt-head">
         <span className={`receipt-verdict ${anyFailed ? 'bad' : allPassed ? 'good' : ''}`}>
           <Icon name={anyFailed ? 'alert' : allPassed ? 'check' : 'circle'} size={12} />
-          {anyFailed ? 'Checks failed' : allPassed ? 'Checks passed' : 'Done'}
+          {anyFailed ? t('agent.receipt.checksFailed') : allPassed ? t('agent.receipt.checksPassed') : t('agent.receipt.done')}
         </span>
         <span className="receipt-title" title={receipt.summary}>{receipt.summary}</span>
       </div>
 
       {receipt.snapshot && (
-        <img className="receipt-shot" src={receipt.snapshot} alt="The preview after the agent used the app" />
+        <img className="receipt-shot" src={receipt.snapshot} alt={t('agent.receipt.shotAlt')} />
       )}
 
       {files.length > 0 && (
@@ -61,11 +63,11 @@ export function BuildReceiptCard({ receipt, onRollback, rollingBack }: Props): R
               <span className={`receipt-check ${f.verified === false ? 'bad' : f.verified ? 'good' : 'muted'}`}>
                 <Icon name={f.verified === false ? 'close' : f.verified ? 'check' : 'circle'} size={10} />
               </span>
-              <span className="receipt-path" title={f.error || f.path}>{f.path}</span>
-              <span className="receipt-lines">
+              <span className="receipt-path" title={f.error || f.path} dir={codeDir}>{f.path}</span>
+              <span className="receipt-lines" dir={codeDir}>
                 <span className="add">+{f.added}</span> <span className="del">−{f.removed}</span>
               </span>
-              <span className="receipt-bytes">{fmtBytes(f.bytesDelta)}</span>
+              <span className="receipt-bytes" dir={codeDir}>{fmtBytes(f.bytesDelta)}</span>
             </div>
           ))}
         </div>
@@ -73,20 +75,20 @@ export function BuildReceiptCard({ receipt, onRollback, rollingBack }: Props): R
 
       {/* Every figure below was measured during the run. */}
       <div className="receipt-stats">
-        <span title="Files this run changed on disk">
-          {files.length} file{files.length === 1 ? '' : 's'}
+        <span title={t('agent.receipt.filesTitle')}>
+          {tn('count.files', files.length)}
         </span>
-        <span title="Total size change of those files">{fmtBytes(receipt.bytesDelta)}</span>
-        <span title="Syntax checks that ran after each edit">
-          {checks.ran > 0 ? `${checks.passed}/${checks.ran} checks` : 'no checks'}
+        <span title={t('agent.receipt.bytesTitle')} dir={codeDir}>{fmtBytes(receipt.bytesDelta)}</span>
+        <span title={t('agent.receipt.checksTitle')}>
+          {checks.ran > 0 ? tf('agent.receipt.checks', { passed: checks.passed, ran: checks.ran }) : t('agent.receipt.noChecks')}
         </span>
-        <span title="Wall-clock time from start to done">{fmtDuration(receipt.durationMs)}</span>
-        <span title={`${tokens.requests} model request${tokens.requests === 1 ? '' : 's'}${tokens.model ? ` · ${tokens.model}` : ''}`}>
-          ~{tokens.estTokens.toLocaleString()} tokens
+        <span title={t('agent.receipt.durationTitle')} dir={codeDir}>{fmtDuration(receipt.durationMs)}</span>
+        <span title={`${tn('agent.receipt.requests', tokens.requests)}${tokens.model ? ` · ${tr.ltr(tokens.model)}` : ''}`}>
+          {tf('agent.receipt.tokens', { n: tokens.estTokens.toLocaleString() })}
         </span>
         {receipt.confidence !== null && (
-          <span title="How many of the files it changed it had actually read first">
-            {Math.round(receipt.confidence * 100)}% read-first
+          <span title={t('agent.receipt.readFirstTitle')}>
+            {tf('agent.receipt.readFirst', { n: Math.round(receipt.confidence * 100) })}
           </span>
         )}
       </div>
@@ -96,15 +98,15 @@ export function BuildReceiptCard({ receipt, onRollback, rollingBack }: Props): R
           <button
             className="btn btn-sm btn-danger"
             disabled={rollingBack}
-            title="Put every file back to how it was before this run"
+            title={t('agent.receipt.undoTitle')}
             onClick={() => onRollback(receipt.rollbackId as string)}
           >
-            {rollingBack ? 'Rolling back…' : <><Icon name="undo" size={11} /> Undo this whole run</>}
+            {rollingBack ? t('agent.receipt.rollingBack') : <><Icon name="undo" size={11} /> {t('agent.receipt.undo')}</>}
           </button>
         ) : (
           /* Plan mode takes no restore point because it changes nothing — say so rather than
              showing a dead button. */
-          <span className="muted small">Nothing to undo — this run only proposed changes.</span>
+          <span className="muted small">{t('agent.receipt.nothingToUndo')}</span>
         )}
       </div>
     </div>

@@ -25,6 +25,7 @@
  *
  * Adding a theme is one entry in `BUILT_IN_SEEDS`. Nothing else in the app has to know about it.
  */
+import type { Said, Translator } from './say'
 
 /** Which family a theme belongs to — mirrors VS Code's `type` field, and drives Monaco's base. */
 export type ThemeKind = 'dark' | 'light' | 'hc-dark' | 'hc-light'
@@ -231,6 +232,8 @@ export interface ThemeInstallResult {
   ok: boolean
   theme?: Theme
   error?: string
+  /** The same sentence as `error`, sayable in the window's language. */
+  said?: Said[]
 }
 
 /* ================================================================================
@@ -815,8 +818,11 @@ export function resolveTheme(id: string | null | undefined, installed: Theme[] =
   return defaultTheme()
 }
 
-/** Human-readable family label, used as the group heading in the theme picker. */
-export function kindLabel(kind: ThemeKind): string {
+const KIND_KEY: Record<ThemeKind, string> = { dark: 'dark', light: 'light', 'hc-dark': 'hcDark', 'hc-light': 'hcLight' }
+
+/** Human-readable family label, used as the group heading in the theme picker. English when no language is passed. */
+export function kindLabel(kind: ThemeKind, tr?: Translator): string {
+  if (tr) return tr.t(`settings.theme.kind.${KIND_KEY[kind]}`)
   switch (kind) {
     case 'dark':
       return 'Dark'

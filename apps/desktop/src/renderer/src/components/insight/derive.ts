@@ -3,6 +3,7 @@ import type { ArchitectureMap, ProjectInsight, SecurityReport } from '../../../.
 import type { WorkSafety } from '../../../../shared/worksafety'
 import type { ShipReadiness } from '../../../../shared/actionplan'
 import { testsClaim } from '../../../../shared/actionplan'
+import type { Translator } from '../../i18n/core'
 import type { CheckId, CheckView, InsightDest, Loaded, ReviewData, Verdict, VerdictBand } from './types'
 
 /**
@@ -12,7 +13,14 @@ import type { CheckId, CheckView, InsightDest, Loaded, ReviewData, Verdict, Verd
  *
  * Nothing is invented. Every number traces to a real analysis result, and a signal we did not
  * measure is reported as unmeasured rather than defaulted to a reassuring value.
+ *
+ * Wording: as in `agent-panel/derive.ts`, a function that produces a sentence takes an optional `tr`;
+ * without one it answers in the English written here.
  */
+
+/** A fixed sentence: the dictionary's when a speaker is given, else the English beside it. */
+const say = (tr: Translator | undefined, key: string, english: string, vars?: Record<string, string | number>): string =>
+  tr ? (vars ? tr.tf(key, vars) : tr.t(key)) : english
 
 /* ── architecture ────────────────────────────────────────────────────────────────────────── */
 
@@ -106,7 +114,7 @@ const CHECK_META: Record<CheckId, { label: string; scope: string }> = {
 /** How many findings a completed check reported. Null whenever the check has not produced one. */
 function findingCount(id: CheckId, r: ReviewData): number | null {
   switch (id) {
-    case 'security': return r.security.data ? r.security.data.findings.length : null
+    case 'security': return r.security.data ? r.security.data.findings.filter((f) => f.severity !== 'low').length : null
     case 'dependency': return r.dependency.data ? r.dependency.data.findings.length : null
     case 'runbook': return r.runbook.data ? r.runbook.data.steps.filter((s) => s.severity !== 'info').length : null
     case 'design': return r.design.data ? r.design.data.hardcodedColors + r.design.data.nearDuplicates.length : null
@@ -115,25 +123,25 @@ function findingCount(id: CheckId, r: ReviewData): number | null {
 }
 
 /** The words for each phase. "Not checked" is never allowed to read like "Passed". */
-function statusWords(phase: Loaded<unknown>['phase'], findings: number | null): string {
-  if (phase === 'not-run') return 'Not checked'
-  if (phase === 'loading') return 'Checking…'
-  if (phase === 'error') return 'Failed to run'
-  if (findings === null) return phase === 'partial' ? 'Partial result' : 'Passed'
-  if (findings === 0) return phase === 'partial' ? 'Nothing found so far' : 'Passed'
-  return `${findings} need${findings === 1 ? 's' : ''} attention`
+function statusWords(phase: Loaded<unknown>['phase'], findings: number | null, tr?: Translator): string {
+  if (phase === 'not-run') return say(tr, 'insight.check.notChecked', 'Not checked')
+  if (phase === 'loading') return say(tr, 'insight.check.checking', 'Checking…')
+  if (phase === 'error') return say(tr, 'insight.check.failed', 'Failed to run')
+  if (findings === null) return phase === 'partial' ? say(tr, 'insight.check.partial', 'Partial result') : say(tr, 'insight.check.passed', 'Passed')
+  if (findings === 0) return phase === 'partial' ? say(tr, 'insight.check.nothingYet', 'Nothing found so far') : say(tr, 'insight.check.passed', 'Passed')
+  return tr ? tr.tn('insight.check.attention', findings) : `${findings} need${findings === 1 ? 's' : ''} attention`
 }
 
-export function deriveChecks(r: ReviewData): CheckView[] {
+export function deriveChecks(r: ReviewData, tr?: Translator): CheckView[] {
   return (Object.keys(CHECK_META) as CheckId[]).map((id) => {
     const slot = r[id] as Loaded<unknown>
     const findings = findingCount(id, r)
     return {
       id,
-      label: CHECK_META[id].label,
-      scope: CHECK_META[id].scope,
+      label: say(tr, `insight.check.meta.${id}.label`, CHECK_META[id].label),
+      scope: say(tr, `insight.check.meta.${id}.scope`, CHECK_META[id].scope),
       phase: slot.phase,
-      status: statusWords(slot.phase, findings),
+      status: statusWords(slot.phase, findings, tr),
       findings,
       caveat: slot.caveat,
       error: slot.error,
@@ -174,23 +182,28 @@ export function deriveVerdict(input: {
   ship: ShipReadiness
   plan: ActionPlan
   checks: CheckView[]
-}): Verdict {
+}, tr?: Translator): Verdict {
   const { ws, ship, plan, checks } = input
   const supporting: Verdict['supporting'] = []
   // Every `return` below spreads this, so a new exit cannot silently drop the explanations again.
   const notes = ws?.lines ?? []
 
   supporting.push({
-    label: 'Your work',
-    state: ws ? ws.verdict : 'Not checked yet',
+    label: say(tr, 'insight.verdict.yourWork', 'Your work'),
+    state: ws ? ws.verdict : say(tr, 'insight.verdict.notCheckedYet', 'Not checked yet'),
     band: ws ? ws.band : 'unknown'
   })
-  supporting.push({ label: 'Ready to ship', state: ship.verdict, band: ship.band })
+  supporting.push({ label: say(tr, 'insight.verdict.readyToShip', 'Ready to ship'), state: ship.verdict, band: ship.band })
 
   const ran = checks.filter((c) => c.phase === 'ok' || c.phase === 'partial').length
   supporting.push({
-    label: 'Project review',
-    state: ran === 0 ? 'Not run yet' : ran === checks.length ? 'All checks run' : `${ran} of ${checks.length} checks run`,
+    label: say(tr, 'insight.verdict.projectReview', 'Project review'),
+    state:
+      ran === 0
+        ? say(tr, 'insight.verdict.notRunYet', 'Not run yet')
+        : ran === checks.length
+          ? say(tr, 'insight.verdict.allRun', 'All checks run')
+          : say(tr, 'insight.verdict.someRun', `${ran} of ${checks.length} checks run`, { ran, total: checks.length }),
     band: ran === 0 ? 'unknown' : ran === checks.length ? 'green' : 'amber'
   })
 
@@ -203,7 +216,7 @@ export function deriveVerdict(input: {
       headline: ws.verdict,
       supporting,
       notes,
-      action: { id: 'backup', label: 'Back up now', why: 'Saves a local snapshot you can come back to. Nothing is uploaded.' }
+      action: { id: 'backup', label: say(tr, 'insight.verdict.backup', 'Back up now'), why: say(tr, 'insight.verdict.backupWhy', 'Saves a local snapshot you can come back to. Nothing is uploaded.') }
     }
   }
 
@@ -214,12 +227,13 @@ export function deriveVerdict(input: {
         high-severity SECURITY finding — the two cases where shipping is genuinely unsafe. */
   const blocker = plan.items.find((i) => i.severity === 'critical' || (i.severity === 'high' && i.kind === 'security'))
   if (blocker) {
+    const title = tr && tr.locale !== 'en' ? blocker.title : blocker.title.toLowerCase()
     return {
       band: 'red',
-      headline: ship.band === 'red' ? ship.verdict : `Not safe to ship yet — ${blocker.title.toLowerCase()}.`,
+      headline: ship.band === 'red' ? ship.verdict : say(tr, 'insight.verdict.blocked', `Not safe to ship yet — ${title}.`, { title }),
       supporting,
       notes,
-      action: { id: 'blocker', label: 'Review blocker', why: blocker.detail }
+      action: { id: 'blocker', label: say(tr, 'insight.verdict.reviewBlocker', 'Review blocker'), why: blocker.detail }
     }
   }
 
@@ -227,10 +241,10 @@ export function deriveVerdict(input: {
   if (ran === 0) {
     return {
       band: 'unknown',
-      headline: 'This project has not been reviewed yet.',
+      headline: say(tr, 'insight.verdict.neverReviewed', 'This project has not been reviewed yet.'),
       supporting,
       notes,
-      action: { id: 'review', label: 'Check before shipping', why: 'Runs the security, dependency, run, design and debt checks.' }
+      action: { id: 'review', label: say(tr, 'insight.verdict.check', 'Check before shipping'), why: say(tr, 'insight.verdict.checkWhy', 'Runs the security, dependency, run, design and debt checks.') }
     }
   }
 
@@ -241,7 +255,7 @@ export function deriveVerdict(input: {
       headline: ship.verdict,
       supporting,
       notes,
-      action: { id: 'fix', label: 'Fix with AI', why: plan.items[0].title }
+      action: { id: 'fix', label: say(tr, 'insight.fixWithAi', 'Fix with AI'), why: plan.items[0].title }
     }
   }
 

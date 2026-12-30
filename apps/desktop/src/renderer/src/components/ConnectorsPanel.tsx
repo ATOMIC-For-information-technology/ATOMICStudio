@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Icon } from './Icon'
+import { useTranslation } from '../i18n'
+import { speak, type Said } from '../../../shared/say'
 import type { ConnectorInfo, ExtensionManifest, RegistryEntry } from '../../../shared/types'
 
 interface Props {
@@ -20,10 +22,12 @@ interface Props {
  *     it clones anything. A soft, reassuring dialog there would be worse than having no feature.
  */
 export function ConnectorsPanel({ airGapped, onMsg }: Props): React.JSX.Element {
+  const { t, tf, tr, codeDir } = useTranslation()
   const [connectors, setConnectors] = useState<ConnectorInfo[]>([])
   const [installed, setInstalled] = useState<ExtensionManifest[]>([])
   const [registry, setRegistry] = useState<RegistryEntry[] | null>(null)
-  const [registryError, setRegistryError] = useState('')
+  // `null` = no problem; an object without `error` = failed with nothing more to say.
+  const [registryError, setRegistryError] = useState<{ error?: string; said?: Said[] } | null>(null)
   const [busy, setBusy] = useState('')
   const [gitUrl, setGitUrl] = useState('')
   const [confirmUrl, setConfirmUrl] = useState('')
@@ -42,21 +46,21 @@ export function ConnectorsPanel({ airGapped, onMsg }: Props): React.JSX.Element 
       setBusy(c.id)
       const res = await window.studio.connectorSetEnabled(c.id, !c.enabled)
       setBusy('')
-      if (!res.ok) onMsg('err', res.error ?? `Could not start ${c.name}.`)
-      else if (!c.enabled) onMsg('ok', `${c.name} started — ${res.tools?.length ?? 0} tools found. Approve the ones you want the AI to use.`)
+      if (!res.ok) onMsg('err', res.error ? speak(tr, res.said, res.error) : tr.tf('settings.connectors.notStarted', { name: tr.ltr(c.name) }))
+      else if (!c.enabled) onMsg('ok', tr.tn('settings.connectors.started', res.tools?.length ?? 0, { name: tr.ltr(c.name) }))
       void refresh()
     },
-    [onMsg, refresh]
+    [onMsg, refresh, tr]
   )
 
   const installFolder = useCallback(async () => {
     setBusy('folder')
     const res = await window.studio.extensionInstallFolder()
     setBusy('')
-    if (res.ok && res.manifest) onMsg('ok', `Installed ${res.manifest.name}. It stays off until you turn it on.`)
-    else if (res.error && res.error !== 'cancelled') onMsg('err', res.error)
+    if (res.ok && res.manifest) onMsg('ok', tr.tf('settings.connectors.installedNamed', { name: tr.ltr(res.manifest.name) }))
+    else if (res.error && res.error !== 'cancelled') onMsg('err', speak(tr, res.said, res.error))
     void refresh()
-  }, [onMsg, refresh])
+  }, [onMsg, refresh, tr])
 
   const installGit = useCallback(async () => {
     const url = confirmUrl
@@ -66,93 +70,92 @@ export function ConnectorsPanel({ airGapped, onMsg }: Props): React.JSX.Element 
     setBusy('')
     if (res.ok && res.manifest) {
       setGitUrl('')
-      onMsg('ok', `Installed ${res.manifest.name}. It stays off until you turn it on.`)
-    } else if (res.error) onMsg('err', res.error)
+      onMsg('ok', tr.tf('settings.connectors.installedNamed', { name: tr.ltr(res.manifest.name) }))
+    } else if (res.error) onMsg('err', speak(tr, res.said, res.error))
     void refresh()
-  }, [confirmUrl, onMsg, refresh])
+  }, [confirmUrl, onMsg, refresh, tr])
 
   const loadRegistry = useCallback(async () => {
     setBusy('registry')
     const res = await window.studio.extensionRegistry()
     setBusy('')
     setRegistry(res.entries)
-    setRegistryError(res.ok ? '' : res.error ?? 'Could not reach the registry.')
+    setRegistryError(res.ok ? null : { error: res.error, said: res.said })
   }, [])
 
   return (
-    <div className="settings-section connectors-panel">
+    <div className="settings-section connectors-panel" dir={codeDir ? 'rtl' : undefined}>
       {airGapped && (
         <div className="warn-box">
-          <Icon name="lock" size={11} /> Air-Gapped Mode is on, so connectors are disabled and nothing is downloaded.
-          Turn it off to use them.
+          <Icon name="lock" size={11} /> {t('settings.connectors.airGapped')}
         </div>
       )}
 
-      <div className="settings-subhead">Connectors</div>
+      <div className="settings-subhead">{t('settings.connectors.heading')}</div>
       <p className="muted small">
-        A connector gives the AI extra tools — your database, GitHub, a design file. Each tool is
-        approved by you one at a time, and the AI can only use the ones you approved.
+        {t('settings.connectors.intro')}
       </p>
-      {connectors.length === 0 && <p className="muted small">Nothing installed yet.</p>}
+      {connectors.length === 0 && <p className="muted small">{t('settings.connectors.empty')}</p>}
       {connectors.map((c) => (
         <div key={c.id} className="connector-card">
           <div className="connector-head">
             <span className={`ws-badge ${c.running ? 'ws-badge-server' : ''}`}>
-              {c.running ? <><Icon name="check" size={10} /> running</> : 'stopped'}
+              {c.running ? <><Icon name="check" size={10} /> {t('settings.connectors.running')}</> : t('settings.connectors.stopped')}
             </span>
             <b className="connector-name">{c.name}</b>
-            <code className="run-cmd" title={c.command}>{c.command}</code>
+            <code className="run-cmd" dir={codeDir} title={c.command}>{c.command}</code>
             <span className="spacer" />
             <button className="btn btn-sm" disabled={busy === c.id || airGapped} onClick={() => void toggle(c)}>
-              {busy === c.id ? '…' : c.enabled ? 'Disable' : 'Enable'}
+              {busy === c.id ? '…' : c.enabled ? t('settings.connectors.disable') : t('settings.connectors.enable')}
             </button>
             <button
               className="btn btn-sm btn-danger"
-              title={`Remove ${c.name}`}
+              title={tf('settings.connectors.removeNamed', { name: tr.ltr(c.name) })}
               onClick={async () => {
                 await window.studio.connectorRemove(c.id)
-                onMsg('ok', `Removed ${c.name}.`)
+                onMsg('ok', tf('settings.connectors.removed', { name: tr.ltr(c.name) }))
                 void refresh()
               }}
             >
-              Remove
+              {t('settings.connectors.remove')}
             </button>
           </div>
-          {c.blockedByAirGap && <p className="muted small">On, but held back by Air-Gapped Mode.</p>}
+          {c.blockedByAirGap && <p className="muted small">{t('settings.connectors.heldBack')}</p>}
           {c.running && c.tools.length > 0 && (
             <div className="connector-tools">
-              {c.tools.map((t) => (
-                <label key={t.name} className="settings-toggle connector-tool">
+              {c.tools.map((tool) => (
+                <label key={tool.name} className="settings-toggle connector-tool">
                   <input
                     type="checkbox"
-                    checked={t.approved}
+                    checked={tool.approved}
                     onChange={async (e) => {
-                      await window.studio.connectorApproveTool(c.id, t.name, e.target.checked)
+                      await window.studio.connectorApproveTool(c.id, tool.name, e.target.checked)
                       void refresh()
                     }}
                   />
                   <span>
-                    <b>{t.name}</b> <span className="muted small">— {t.description || 'no description provided'}</span>
+                    <b>{tr.ltr(tool.name)}</b> <span className="muted small">— {tool.description || t('settings.connectors.noToolDescription')}</span>
                   </span>
                 </label>
               ))}
             </div>
           )}
           {c.enabled && c.running && c.tools.length === 0 && (
-            <p className="muted small">This connector started but offered no tools.</p>
+            <p className="muted small">{t('settings.connectors.noTools')}</p>
           )}
         </div>
       ))}
 
-      <div className="settings-subhead">Install</div>
+      <div className="settings-subhead">{t('settings.connectors.install')}</div>
       <div className="git-row">
         <button className="btn btn-sm" disabled={busy === 'folder'} onClick={() => void installFolder()}>
-          {busy === 'folder' ? 'Installing…' : 'Install from folder…'}
+          {busy === 'folder' ? t('settings.connectors.installing') : t('settings.connectors.fromFolder')}
         </button>
       </div>
       <div className="git-row">
         <input
           className="text-input"
+          dir={codeDir}
           placeholder="https://github.com/owner/repo"
           value={gitUrl}
           onChange={(e) => setGitUrl(e.target.value)}
@@ -162,48 +165,46 @@ export function ConnectorsPanel({ airGapped, onMsg }: Props): React.JSX.Element 
           disabled={!gitUrl.trim() || busy === 'git' || airGapped}
           onClick={() => setConfirmUrl(gitUrl.trim())}
         >
-          {busy === 'git' ? 'Installing…' : 'Install from GitHub'}
+          {busy === 'git' ? t('settings.connectors.installing') : t('settings.connectors.fromGithub')}
         </button>
       </div>
       {confirmUrl && (
         <div className="error-box install-confirm">
-          <div className="dp-headline">This runs someone else's code on your computer.</div>
+          <div className="dp-headline">{t('settings.connectors.confirmTitle')}</div>
           <div className="dp-line">
-            {confirmUrl} will be downloaded and can read and change your files, exactly like any program you install.
-            Only continue if you trust whoever wrote it.
+            {tf('settings.connectors.confirmBody', { url: tr.ltr(confirmUrl) })}
           </div>
           <div className="dp-actions">
             <button className="btn btn-sm btn-danger" onClick={() => void installGit()}>
-              I trust it — install
+              {t('settings.connectors.confirmYes')}
             </button>
             <button className="btn btn-sm" onClick={() => setConfirmUrl('')}>
-              Cancel
+              {t('settings.cancel')}
             </button>
           </div>
         </div>
       )}
 
-      <div className="settings-subhead">Marketplace</div>
+      <div className="settings-subhead">{t('settings.connectors.marketplace')}</div>
       <p className="muted small">
-        A short list ATOMIC checks and publishes — not an open store. Anything else you install comes
-        from a folder or a GitHub link above.
+        {t('settings.connectors.marketplaceNote')}
       </p>
       <div className="git-row">
         <button className="btn btn-sm" disabled={busy === 'registry' || airGapped} onClick={() => void loadRegistry()}>
-          {busy === 'registry' ? 'Loading…' : registry ? 'Refresh list' : 'Browse'}
+          {busy === 'registry' ? t('settings.connectors.loading') : registry ? t('settings.connectors.refresh') : t('settings.connectors.browse')}
         </button>
       </div>
-      {registryError && <p className="muted small">{registryError}</p>}
-      {registry?.length === 0 && !registryError && <p className="muted small">The list is empty right now.</p>}
+      {registryError && <p className="muted small">{registryError.error ? speak(tr, registryError.said, registryError.error) : t('settings.connectors.noRegistry')}</p>}
+      {registry?.length === 0 && !registryError && <p className="muted small">{t('settings.connectors.listEmpty')}</p>}
       {registry?.map((e) => (
         <div key={e.id} className="debt-row">
-          <span className={`ws-badge ${e.installed ? 'ws-badge-server' : ''}`}>{e.installed ? 'installed' : e.publisher}</span>
+          <span className={`ws-badge ${e.installed ? 'ws-badge-server' : ''}`}>{e.installed ? t('settings.connectors.installedBadge') : e.publisher}</span>
           <span className="debt-detail">
             <b>{e.name}</b> <span className="muted small">— {e.description}</span>
           </span>
           {!e.installed && e.repo && (
             <button className="btn btn-sm" onClick={() => setConfirmUrl(e.repo)}>
-              Install
+              {t('settings.connectors.install')}
             </button>
           )}
         </div>
@@ -211,22 +212,23 @@ export function ConnectorsPanel({ airGapped, onMsg }: Props): React.JSX.Element 
 
       {installed.length > 0 && (
         <>
-          <div className="settings-subhead">Installed</div>
+          <div className="settings-subhead">{t('settings.connectors.installedHeading')}</div>
           {installed.map((m) => (
             <div key={m.id} className="debt-row">
-              <span className="ws-badge">{m.kind}</span>
+              <span className="ws-badge">{t(`settings.connectors.kind.${m.kind}`)}</span>
               <span className="debt-detail">
-                <b>{m.name}</b> <span className="muted small">v{m.version} — {m.description || 'no description'}</span>
+                <b>{m.name}</b> <span className="muted small">{tr.ltr(`v${m.version}`)} — {m.description || t('settings.connectors.noDescription')}</span>
               </span>
               <button
                 className="btn btn-sm"
                 onClick={async () => {
                   const res = await window.studio.extensionUninstall(m.id)
-                  onMsg(res.ok ? 'ok' : 'err', res.ok ? `Removed ${m.name}.` : res.error ?? 'Could not remove it.')
+                  if (res.ok) onMsg('ok', tf('settings.connectors.removed', { name: tr.ltr(m.name) }))
+                  else onMsg('err', res.error ? speak(tr, res.said, res.error) : t('settings.connectors.notRemoved'))
                   void refresh()
                 }}
               >
-                Uninstall
+                {t('settings.connectors.uninstall')}
               </button>
             </div>
           ))}

@@ -14,6 +14,8 @@
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*",
+    "src/renderer/src/i18n/core.ts",
+    "src/renderer/src/i18n/locales/**/*",
     "electron.vite.config.ts"
   ]
 }

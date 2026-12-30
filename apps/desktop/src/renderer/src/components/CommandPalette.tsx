@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from '../i18n'
 
 export interface PaletteAction {
   id: string
   label: string
+  /** The English label, so a command can also be found by its English name in another language. */
+  english?: string
   hint?: string
   run: () => void
 }
@@ -17,6 +20,7 @@ interface Props {
  * fuzzy filtering (word-prefix matching keeps it predictable for non-coders).
  */
 export function CommandPalette({ actions, onClose }: Props): React.JSX.Element {
+  const { t, codeDir } = useTranslation()
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -38,7 +42,7 @@ export function CommandPalette({ actions, onClose }: Props): React.JSX.Element {
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return actions
-    return actions.filter((a) => a.label.toLowerCase().includes(q))
+    return actions.filter((a) => a.label.toLowerCase().includes(q) || a.english?.toLowerCase().includes(q))
   }, [actions, query])
 
   useEffect(() => setIndex(0), [query])
@@ -54,9 +58,10 @@ export function CommandPalette({ actions, onClose }: Props): React.JSX.Element {
     <div className="modal-backdrop palette-backdrop" onClick={onClose}>
       <div
         className="palette"
+        dir={codeDir ? 'rtl' : undefined}
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
+        aria-label={t('menu.palette.name')}
         onClick={(e) => e.stopPropagation()}
         /* The field is the only focusable thing in here, so trapping Tab just means keeping it —
            otherwise Tab walks out of an open palette and into the IDE behind it. */
@@ -69,14 +74,14 @@ export function CommandPalette({ actions, onClose }: Props): React.JSX.Element {
         <input
           ref={inputRef}
           className="text-input palette-input"
-          placeholder="Type a command…  (Esc to close)"
+          placeholder={t('menu.palette.placeholder')}
           value={query}
           role="combobox"
           aria-expanded={shown.length > 0}
           aria-controls="palette-list"
           aria-activedescendant={shown[index] ? `palette-item-${shown[index].id}` : undefined}
           aria-autocomplete="list"
-          aria-label="Type a command"
+          aria-label={t('menu.palette.field')}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') onClose()
@@ -85,8 +90,8 @@ export function CommandPalette({ actions, onClose }: Props): React.JSX.Element {
             else if (e.key === 'Enter') runAt(index)
           }}
         />
-        <div className="palette-list" id="palette-list" role="listbox" aria-label="Commands" ref={listRef}>
-          {shown.length === 0 && <div className="muted small palette-empty">No matching command.</div>}
+        <div className="palette-list" id="palette-list" role="listbox" aria-label={t('menu.palette.list')} ref={listRef}>
+          {shown.length === 0 && <div className="muted small palette-empty">{t('menu.palette.none')}</div>}
           {shown.map((a, i) => (
             <div
               key={a.id}
@@ -98,7 +103,9 @@ export function CommandPalette({ actions, onClose }: Props): React.JSX.Element {
               onClick={() => runAt(i)}
             >
               <span className="palette-label">{a.label}</span>
-              {a.hint && <span className="palette-hint">{a.hint}</span>}
+              {/* dir="ltr": a shortcut reads left-to-right in every language, and a two-step chord
+                  ("⌘K ⌘T") keeps its steps in the order they are pressed. */}
+              {a.hint && <span className="palette-hint" dir="ltr">{a.hint}</span>}
             </div>
           ))}
         </div>
