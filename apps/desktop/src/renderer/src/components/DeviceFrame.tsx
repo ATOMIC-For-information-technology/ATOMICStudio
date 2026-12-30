@@ -8,6 +8,14 @@ interface Props {
   device: Device
   url: string | null
   preloadUrl: string
+  /** The preview turns React 19 traces into paths inside this folder. */
+  projectPath: string
+  /**
+   * Changes whenever the project's code does; 0 when it does not matter. React 19 notes an element's
+   * position once and keeps it through hot updates, so after an edit the positions belong to the old
+   * file. Selecting then starts with a reload, which is the only thing that renews them.
+   */
+  codeVersion: number
   pickMode: boolean
   onSelect: (sel: CanvasSelection) => void
   /** Picking ended without a selection: cancelled, or Studio could not find the code for the item. */
@@ -60,14 +68,19 @@ export function getPreviewTarget(): WebviewEl | null {
  * we can pick elements inside the running app. Scaled to fit the canvas while
  * keeping the device's logical resolution.
  */
-export function DeviceFrame({ device, url, preloadUrl, pickMode, onSelect, onPickEnd, onError, zoom }: Props): React.JSX.Element {
+export function DeviceFrame({ device, url, preloadUrl, projectPath, codeVersion, pickMode, onSelect, onPickEnd, onError, zoom }: Props): React.JSX.Element {
   const { t } = useTranslation()
   const webviewRef = useRef<WebviewEl | null>(null)
   const readyRef = useRef(false)
+  const loadedVersion = useRef(codeVersion)
+  const changedAt = useRef(0)
+  useEffect(() => {
+    if (codeVersion) changedAt.current = Date.now()
+  }, [codeVersion])
   /* The webview listeners attach once, so they read the CURRENT props here. With the first render's
      values, a page reload re-armed picking after it had been switched off. */
-  const live = useRef({ pickMode, onSelect, onPickEnd, onError })
-  live.current = { pickMode, onSelect, onPickEnd, onError }
+  const live = useRef({ projectPath, codeVersion, pickMode, onSelect, onPickEnd, onError })
+  live.current = { projectPath, codeVersion, pickMode, onSelect, onPickEnd, onError }
 
   useEffect(() => {
     const wv = webviewRef.current
@@ -105,7 +118,7 @@ export function DeviceFrame({ device, url, preloadUrl, pickMode, onSelect, onPic
     if (!wv) return
     const onReady = () => {
       readyRef.current = true
-      wv.send(IPC.canvasSetPicker, live.current.pickMode)
+      wv.send(IPC.canvasSetPicker, live.current.pickMode, live.current.projectPath)
     }
     const onIpc = (e: unknown) => {
       const msg = e as { channel: string; args: unknown[] }
@@ -113,9 +126,14 @@ export function DeviceFrame({ device, url, preloadUrl, pickMode, onSelect, onPic
       else if (msg.channel === IPC.canvasPickEnd) live.current.onPickEnd(!!(msg.args[0] as { cancelled?: boolean })?.cancelled)
       else if (msg.channel === IPC.canvasError) live.current.onError?.(msg.args[0] as CanvasError)
     }
+    const onNavigate = (): void => {
+      loadedVersion.current = live.current.codeVersion
+    }
+    wv.addEventListener('did-navigate', onNavigate)
     wv.addEventListener('dom-ready', onReady)
     wv.addEventListener('ipc-message', onIpc)
     return () => {
+      wv.removeEventListener('did-navigate', onNavigate)
       wv.removeEventListener('dom-ready', onReady)
       wv.removeEventListener('ipc-message', onIpc)
     }
@@ -124,8 +142,15 @@ export function DeviceFrame({ device, url, preloadUrl, pickMode, onSelect, onPic
   // Push pick-mode changes into the running app.
   useEffect(() => {
     const wv = webviewRef.current
-    if (wv && readyRef.current) wv.send(IPC.canvasSetPicker, pickMode)
-  }, [pickMode])
+    if (!wv || !readyRef.current) return
+    if (pickMode && loadedVersion.current !== codeVersion) {
+      // 'dom-ready' switches selecting on once the page is back. Straight after a save the dev server
+      // may not have noticed yet, and would serve the old code once more.
+      const wait = setTimeout(() => wv.reload(), Math.max(0, changedAt.current + 1500 - Date.now()))
+      return () => clearTimeout(wait)
+    }
+    wv.send(IPC.canvasSetPicker, pickMode, live.current.projectPath)
+  }, [pickMode, codeVersion])
 
   const maxRenderHeight = 560
   // A zoom override replaces the auto-fit entirely — the canvas already scrolls (.preview-body

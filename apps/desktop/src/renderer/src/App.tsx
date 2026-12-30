@@ -226,6 +226,8 @@ export function App(): React.JSX.Element {
   const [tabs, setTabs] = useState<OpenTab[]>([])
   const [activeTab, setActiveTab] = useState<string>(PREVIEW_TAB)
   const [treeRefresh, setTreeRefresh] = useState(0)
+  /** Goes up whenever a code file changes, whoever changed it. */
+  const [codeVersion, setCodeVersion] = useState(0)
 
   /* --- Builder Mode / Developer Mode (ROADMAP §0 direction A) ---
      One core, two surfaces. The main process OWNS the setting (it builds the menu, and a second
@@ -796,6 +798,7 @@ export function App(): React.JSX.Element {
     // same path Undo/Restore already use, just triggered by a new source.
     const offFs = window.studio.onFsChanged((paths) => {
       setTreeRefresh((n) => n + 1)
+      if (paths.some((p) => p === '' || (/\.(?:[jt]sx?|mdx?)$/.test(p) && !p.endsWith('next-env.d.ts')))) setCodeVersion((n) => n + 1)
       const bare = paths.length === 1 && paths[0] === '' // platform omitted the filename — no target info
       if (bare) return
       for (const p of paths) {
@@ -1187,12 +1190,25 @@ export function App(): React.JSX.Element {
   }, [project])
   const stop = useCallback(() => window.studio.stopDevServer(), [])
 
-  const onSelect = useCallback((sel: CanvasSelection) => {
-    setSelection(sel)
+  const onSelect = useCallback(async (sel: CanvasSelection) => {
     setPickMode(false)
+    /* Next.js names some files from the top of the REPOSITORY ("[project]/apps/web/pages/a.tsx"),
+       which may be above this folder. Drop leading folders until the file is one of ours. */
+    if (project && sel.file.startsWith('[project]/')) {
+      const parts = sel.file.split('/').slice(1)
+      for (let i = 0; i < parts.length; i++) {
+        const file = parts.slice(i).join('/')
+        if (i && !project.path.replace(/\\/g, '/').endsWith('/' + parts.slice(0, i).join('/'))) continue
+        if ((await window.studio.readFile(project.path, file)).ok) {
+          sel = { ...sel, file }
+          break
+        }
+      }
+    }
+    setSelection(sel)
     setEditMsg(null)
     setShowAgent(true) // the right dock is the single AI surface
-  }, [])
+  }, [project])
 
   const onPickEnd = useCallback((cancelled: boolean) => {
     setPickMode(false)
@@ -2602,6 +2618,8 @@ export function App(): React.JSX.Element {
             <div className="tab-content">
               {activeTab === PREVIEW_TAB ? (
                 <PreviewPane
+                  projectPath={project.path}
+                  codeVersion={project.framework === 'next' ? codeVersion : 0}
                   url={server.url}
                   status={server.status}
                   onStart={start}

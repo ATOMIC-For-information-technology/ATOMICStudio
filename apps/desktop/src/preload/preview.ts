@@ -3,9 +3,11 @@
 // clicked element's source location (from the data-canvas-* stamps) back to the
 // Studio shell via ipcRenderer.sendToHost.
 import { ipcRenderer } from 'electron'
+import { resolveTraces, type Trace } from './react19-source'
 
 // This preload runs SANDBOXED inside the <webview> guest: it may only
-// require('electron'), so it must stay fully self-contained — importing
+// require('electron'), so it must stay fully self-contained (react19-source is
+// used by nothing else, so it is bundled into this file) — importing
 // shared/ipc would emit a relative require("./chunks/…") that throws before
 // the preload runs (which silently kills click-to-edit). The channel
 // names are duplicated here on purpose; keep them in sync with shared/ipc.ts.
@@ -16,9 +18,20 @@ const IPC = {
   canvasPickEnd: 'canvas:pick-end'
 } as const
 
+interface Selection {
+  file: string
+  line: number
+  name: string
+}
+
 let picking = false
 /** Set between an unstamped click and the page-world picker's answer, so a second click cannot start another. */
 let waiting: ReturnType<typeof setTimeout> | null = null
+/** What the click falls back to if nothing better answers. */
+let fallback: Selection | null = null
+/** Counts picks, so a slow answer to an earlier one is ignored. */
+let pickNo = 0
+let projectRoot = ''
 let overlay: HTMLDivElement | null = null
 
 function ensureOverlay(): HTMLDivElement {
@@ -57,6 +70,7 @@ function nearestStamp(el: Element | null): (Element & { dataset: DOMStringMap })
 // (structured-cloned selection back to us).
 
 const FIBER_MSG = '__atomicFiberSelect'
+const TRACES_MSG = '__atomicTraces'
 const PICKING_ATTR = 'data-atomic-picking'
 
 const PAGE_WORLD_PICKER = `(() => {
@@ -66,6 +80,7 @@ const PAGE_WORLD_PICKER = `(() => {
   function fiberName(f) {
     var t = f.type || f.elementType
     if (typeof t === 'string') return t
+    if (t && typeof t === 'object') t = t.render || t.type || t // forwardRef, memo
     if (typeof t === 'function') return t.displayName || t.name || 'component'
     return 'element'
   }
@@ -84,6 +99,24 @@ const PAGE_WORLD_PICKER = `(() => {
       f = f._debugOwner || f.return || null
     }
     return null
+  }
+
+  // React 19 dev (Next.js 15+): no _debugSource, but every element keeps the stack trace of the JSX
+  // that made it, and so does each component that owns it. Nearest first; the preload translates them.
+  function traces(start) {
+    var out = []
+    var seen = []
+    for (var el = start; el && el !== document.documentElement && out.length < 40; el = el.parentElement) {
+      var key = Object.keys(el).find(function (k) { return k.indexOf('__reactFiber$') === 0 })
+      for (var f = key && el[key]; f && out.length < 40 && seen.indexOf(f) < 0; f = f._debugOwner || f.owner) {
+        seen.push(f)
+        var s = f._debugStack || f.debugStack
+        s = s && (s.stack || s)
+        // A server component's owner is a plain record with its own name.
+        if (typeof s === 'string') out.push({ name: String(f.type || f.elementType ? fiberName(f) : f.name || 'element'), stack: s.slice(0, 4000) })
+      }
+    }
+    return out
   }
 
   // Svelte dev: every element carries __svelte_meta.loc {file, line (0-based), column}.
@@ -184,7 +217,11 @@ const PAGE_WORLD_PICKER = `(() => {
       cur = cur.parentElement
     }
     var sel = anySource(e.target)
-    if (!sel) return
+    if (!sel) {
+      var found = traces(e.target)
+      if (found.length) window.postMessage({ ${TRACES_MSG}: found }, '*')
+      return
+    }
     e.preventDefault()
     e.stopPropagation()
     window.postMessage({ ${FIBER_MSG}: sel }, '*')
@@ -219,6 +256,22 @@ window.addEventListener('message', (e: MessageEvent) => {
   // bounded, null-byte-free string is just the cheapest way to keep obvious junk out of IPC.
   if (picking && sel && typeof sel.file === 'string' && sel.file.length <= 1024 && !sel.file.includes('\0')) {
     endPick({ file: sel.file, line: Number(sel.line) || 0, name: String(sel.name || 'element') })
+  }
+  const traces = data?.[TRACES_MSG]
+  if (picking && waiting && Array.isArray(traces)) {
+    // Translating takes a few requests to the preview's own server: give it longer, but not for ever.
+    const mine = pickNo
+    clearTimeout(waiting)
+    waiting = setTimeout(() => endPick(fallback), 5000)
+    const clean = (traces as Partial<Trace>[])
+      .slice(0, 40)
+      .filter((t) => typeof t?.stack === 'string')
+      .map((t) => ({ name: String(t.name || 'element').slice(0, 120), stack: (t.stack as string).slice(0, 4000) }))
+    void resolveTraces(clean, projectRoot, location.origin)
+      .catch(() => null)
+      .then((at) => {
+        if (mine === pickNo) endPick(at ?? fallback)
+      })
   }
   const err = data?.__atomicErr as { message?: string; stack?: string } | undefined
   if (err && typeof err.message === 'string') {
@@ -260,15 +313,17 @@ function onClick(e: MouseEvent): void {
   }
   // The page-world picker hears this same click and answers by postMessage. If it stays silent, use
   // the plain-HTML mark, or report that there is no source.
-  if (!stamped || 'canvasFallback' in stamped.dataset) waiting = setTimeout(() => endPick(found), 200)
-  else endPick(found)
+  if (!stamped || 'canvasFallback' in stamped.dataset) {
+    fallback = found
+    waiting = setTimeout(() => endPick(found), 200)
+  } else endPick(found)
 }
 
 /**
  * One click, one selection. Picking stops HERE, before Studio answers, so nothing stays armed and a
  * quick second click cannot select something else.
  */
-function endPick(sel: { file: string; line: number; name: string } | null, cancelled = false): void {
+function endPick(sel: Selection | null, cancelled = false): void {
   if (!picking) return
   setPicking(false)
   if (sel) ipcRenderer.sendToHost(IPC.canvasSelect, sel)
@@ -277,6 +332,8 @@ function endPick(sel: { file: string; line: number; name: string } | null, cance
 
 function setPicking(on: boolean): void {
   picking = on
+  pickNo++
+  fallback = null
   if (waiting) clearTimeout(waiting)
   waiting = null
   if (!on && overlay) overlay.style.display = 'none'
@@ -285,7 +342,10 @@ function setPicking(on: boolean): void {
   document.documentElement.setAttribute(PICKING_ATTR, on ? '1' : '0')
 }
 
-ipcRenderer.on(IPC.canvasSetPicker, (_e, on: boolean) => setPicking(on))
+ipcRenderer.on(IPC.canvasSetPicker, (_e, on: boolean, root?: string) => {
+  if (root) projectRoot = root
+  setPicking(on)
+})
 
 window.addEventListener('mousemove', onMove, true)
 window.addEventListener('click', onClick, true)
