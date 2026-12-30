@@ -5230,6 +5230,28 @@ app.whenReady().then(async () => {
     return 'bare folder + folder with a bare package.json → static-html; a real vite app is untouched'
   })
 
+  await step('Angular projects are detected, and ones served by plain Vite get the click-to-edit runner', async () => {
+    const { ProcessManager } = require(path.join(WORKDIR, 'main', 'process-manager.js'))
+    const pm = new ProcessManager()
+    const dir = path.join(WORKDIR, 'angular-detect')
+    fs.rmSync(dir, { recursive: true, force: true })
+    fs.mkdirSync(dir, { recursive: true })
+    const inspect = (dependencies, scripts = { start: 'x' }) => {
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'a', scripts, dependencies }))
+      return pm.inspectProject(dir)
+    }
+    const vite = inspect({ '@angular/core': '^18', vite: '^5' }, {})
+    if (vite.framework !== 'angular' || vite.viteRunner !== true) throw new Error(`Angular on Vite: ${JSON.stringify(vite)}`)
+    // The CLI has its own server: running such a project through Vite would not work.
+    const cli = inspect({ '@angular/core': '^18', '@angular/cli': '^18', vite: '^5' })
+    if (cli.framework !== 'angular' || cli.viteRunner || cli.devScript !== 'start') throw new Error(`Angular CLI: ${JSON.stringify(cli)}`)
+    for (const [deps, want] of [[{ next: '14', react: '18' }, 'next'], [{ vite: '5' }, 'vite'], [{ vue: '3' }, 'vue'], [{ svelte: '4' }, 'svelte'], [{ react: '18' }, 'react'], [{ lodash: '4' }, 'unknown']]) {
+      const got = inspect(deps)
+      if (got.framework !== want || got.viteRunner) throw new Error(`${JSON.stringify(deps)} → ${JSON.stringify(got)}`)
+    }
+    return 'Angular + Vite → stamped runner; Angular CLI → its own script; other frameworks unchanged'
+  })
+
   await step('Project Memory: retrieval is budgeted, deterministic, and never drops a forbidden rule', async () => {
     const mem = require(path.join(WORKDIR, 'main', 'memory.js'))
     const proj = path.join(WORKDIR, 'mem-project')

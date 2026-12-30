@@ -44,6 +44,8 @@ export interface ProjectInfo {
   framework: DetectedFramework
   /** The npm script we will run to start the dev server (e.g. "dev"). */
   devScript: string | null
+  /** Another framework served by plain Vite, so Studio's own Vite runner can start it. */
+  viteRunner?: boolean
 }
 
 export type DetectedFramework =
@@ -53,6 +55,7 @@ export type DetectedFramework =
   | 'react'
   | 'vue'
   | 'svelte'
+  | 'angular'
   | 'static-html'
   | 'unknown'
 

@@ -9,17 +9,31 @@
  */
 const babel = require('@babel/core')
 const stampPlugin = require('./babel-plugin.cjs')
+const { transformAngular, isAngularProject } = require('./angular-template-plugin.cjs')
 
 module.exports = function inspectorVitePlugin(opts = {}) {
   const projectRoot = opts.projectRoot || process.cwd()
+  const angular = isAngularProject(projectRoot)
   return {
     name: 'atomic-studio-inspector',
     enforce: 'pre',
     apply: 'serve', // dev only
     async transform(code, id) {
       const clean = id.split('?')[0]
-      if (!/\.[jt]sx$/.test(clean)) return null
       if (clean.includes('node_modules')) return null
+
+      // 1. Angular templates: *.component.html, and inline ones in .ts components
+      if (/\.(?:component\.html|ts)$/i.test(clean)) {
+        try {
+          const stamped = transformAngular(code, id, projectRoot, angular)
+          return stamped ? { code: stamped, map: null } : null
+        } catch {
+          return null // e.g. a half-typed file: let the project's own transform report it
+        }
+      }
+
+      // 2. React / JSX / TSX
+      if (!/\.[jt]sx$/.test(clean)) return null
       try {
         const result = await babel.transformAsync(code, {
           filename: clean,
