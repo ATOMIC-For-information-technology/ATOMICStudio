@@ -1,6 +1,6 @@
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http'
 import { existsSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs'
-import { extname, join, normalize, resolve, sep } from 'node:path'
+import { extname, join, normalize, relative, resolve, sep } from 'node:path'
 
 /**
  * Built-in dev server for plain HTML folders (framework: 'static-html') — the
@@ -40,6 +40,27 @@ const RELOAD_PATH = '/__studio_reload'
 const RELOAD_SNIPPET =
   `<script>/* atomic-studio live reload */` +
   `new EventSource('${RELOAD_PATH}').onmessage=()=>location.reload();</script>`
+
+/** Comments, doctypes and the bodies of raw-text elements are matched first so nothing inside them is. */
+const HTML_TOKEN =
+  /<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|xmp|iframe|noscript|template)\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/\1\s*>|<([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/gi
+
+/**
+ * Click-to-edit for plain HTML: mark each element with the file and line it came from, the same marks
+ * the Vite plugin adds to React code. Only the page sent to the preview has them, never the file.
+ * `fallback`: a page may still run React, Svelte or Vue, and what those report is more exact.
+ */
+export function stampHtml(html: string, file: string): string {
+  const safe = file.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+  let line = 1
+  let seen = 0
+  return html.replace(HTML_TOKEN, (whole: string, _raw: string | undefined, tag: string | undefined, _attrs: string, at: number) => {
+    if (!tag || /^(html|head|body|meta|link|base)$/i.test(tag)) return whole
+    for (; seen < at; seen++) if (html.charCodeAt(seen) === 10) line++
+    const name = 1 + tag.length
+    return `${whole.slice(0, name)} data-canvas-file="${safe}" data-canvas-line="${line}" data-canvas-name="${tag.toLowerCase()}" data-canvas-fallback=""${whole.slice(name)}`
+  })
+}
 
 export interface StaticServerHandle {
   url: string
@@ -91,7 +112,7 @@ export function startStaticServer(
          it is on disk right now, and it re-reads it on every request anyway. */
       const noStore = { 'Content-Type': type, 'Cache-Control': 'no-store, must-revalidate' }
       if (ext === '.html' || ext === '.htm') {
-        let html = readFileSync(file, 'utf8')
+        let html = stampHtml(readFileSync(file, 'utf8'), relative(rootAbs, file).split(sep).join('/'))
         html = html.includes('</body>')
           ? html.replace('</body>', `${RELOAD_SNIPPET}</body>`)
           : html + RELOAD_SNIPPET

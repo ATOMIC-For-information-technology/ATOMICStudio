@@ -474,6 +474,29 @@ await testAsync('21. Real Vite dev server: hello-angular is stamped, compiles, a
   }
 })
 
+await testAsync("22. Real Vite dev server: React stamps carry the source file's own line numbers", async () => {
+  const { pathToFileURL } = require('node:url')
+  const exampleRoot = path.resolve(__dirname, '../../../examples/hello-vite')
+  const fromExample = require('node:module').createRequire(path.join(exampleRoot, 'package.json'))
+  const vite = await import(pathToFileURL(path.join(path.dirname(fromExample.resolve('vite/package.json')), 'dist/node/index.js')).href)
+  const server = await vite.createServer({
+    root: exampleRoot,
+    logLevel: 'silent',
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+    plugins: [inspectorVitePlugin({ projectRoot: exampleRoot })]
+  })
+  try {
+    const code = (await server.transformRequest('/src/main.tsx')).code
+    const source = fs.readFileSync(path.join(exampleRoot, 'src/main.tsx'), 'utf8').split('\n')
+    const stamps = [...code.matchAll(/"data-canvas-line": "(\d+)",\s*"data-canvas-name": "(\w+)"/g)]
+    assert(stamps.length >= 6, `only ${stamps.length} stamps found`)
+    for (const [, line, tag] of stamps) assert(source[line - 1].includes(`<${tag}`), `${tag} is not on line ${line}`)
+  } finally {
+    await server.close()
+  }
+})
+
   for (const root of tempRoots) fs.rmSync(root, { recursive: true, force: true })
   console.log(`\nTests finished: ${passed} passed, ${failed} failed.\n`)
   if (failed > 0) {

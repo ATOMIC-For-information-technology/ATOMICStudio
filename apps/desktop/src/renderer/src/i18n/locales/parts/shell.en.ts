@@ -302,6 +302,7 @@ export const shellEn = {
     restoreFailed: 'Restore failed.',
     switchBlocked: 'Some files could not be saved, so the project was not switched. Your work is still open.',
     applied: 'Applied to {path}. The preview updates live.',
+    pickMissed: 'Studio could not find the code for that item. Tell the agent what to change instead.',
     editFailed: 'Edit failed.',
     goalRunning: 'Running 2-model goal (draft → finalize)…',
     goalApplied: 'Goal applied to {path} using {n} models.',

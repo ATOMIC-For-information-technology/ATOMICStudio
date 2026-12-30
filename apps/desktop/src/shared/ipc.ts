@@ -233,5 +233,6 @@ export const IPC = {
   // host <-> preview <webview> channels (sendToHost / webview.send)
   canvasSelect: 'canvas:select',
   canvasError: 'canvas:error',
-  canvasSetPicker: 'canvas:set-picker'
+  canvasSetPicker: 'canvas:set-picker',
+  canvasPickEnd: 'canvas:pick-end'
 } as const

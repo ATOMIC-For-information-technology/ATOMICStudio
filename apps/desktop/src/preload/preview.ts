@@ -7,15 +7,18 @@ import { ipcRenderer } from 'electron'
 // This preload runs SANDBOXED inside the <webview> guest: it may only
 // require('electron'), so it must stay fully self-contained — importing
 // shared/ipc would emit a relative require("./chunks/…") that throws before
-// the preload runs (which silently kills click-to-edit). The three channel
+// the preload runs (which silently kills click-to-edit). The channel
 // names are duplicated here on purpose; keep them in sync with shared/ipc.ts.
 const IPC = {
   canvasSelect: 'canvas:select',
   canvasError: 'canvas:error',
-  canvasSetPicker: 'canvas:set-picker'
+  canvasSetPicker: 'canvas:set-picker',
+  canvasPickEnd: 'canvas:pick-end'
 } as const
 
 let picking = false
+/** Set between an unstamped click and the page-world picker's answer, so a second click cannot start another. */
+let waiting: ReturnType<typeof setTimeout> | null = null
 let overlay: HTMLDivElement | null = null
 
 function ensureOverlay(): HTMLDivElement {
@@ -38,7 +41,8 @@ function ensureOverlay(): HTMLDivElement {
 function nearestStamp(el: Element | null): (Element & { dataset: DOMStringMap }) | null {
   let cur: Element | null = el
   while (cur && cur !== document.body) {
-    if (cur instanceof HTMLElement && cur.dataset.canvasFile) return cur
+    // SVG shapes carry stamps too, and they are not HTMLElements.
+    if ((cur as HTMLElement).dataset?.canvasFile) return cur as Element & { dataset: DOMStringMap }
     cur = cur.parentElement
   }
   return null
@@ -173,7 +177,10 @@ const PAGE_WORLD_PICKER = `(() => {
     // Stamped elements are handled by the preload — only fill the gap.
     var cur = e.target
     while (cur && cur !== document.body) {
-      if (cur.dataset && cur.dataset.canvasFile) return
+      if (cur.dataset && cur.dataset.canvasFile) {
+        if ('canvasFallback' in cur.dataset) break
+        return
+      }
       cur = cur.parentElement
     }
     var sel = anySource(e.target)
@@ -211,7 +218,7 @@ window.addEventListener('message', (e: MessageEvent) => {
   // fs-service resolving every path against the project root and throwing if it escapes; a
   // bounded, null-byte-free string is just the cheapest way to keep obvious junk out of IPC.
   if (picking && sel && typeof sel.file === 'string' && sel.file.length <= 1024 && !sel.file.includes('\0')) {
-    ipcRenderer.sendToHost(IPC.canvasSelect, { file: sel.file, line: Number(sel.line) || 0, name: String(sel.name || 'element') })
+    endPick({ file: sel.file, line: Number(sel.line) || 0, name: String(sel.name || 'element') })
   }
   const err = data?.__atomicErr as { message?: string; stack?: string } | undefined
   if (err && typeof err.message === 'string') {
@@ -242,18 +249,36 @@ function onClick(e: MouseEvent): void {
   // Stamped attributes (exact JSX element) are read here; unstamped React apps
   // (Next.js/CRA) are handled by the injected page-world fiber picker.
   const stamped = nearestStamp(e.target as Element)
-  if (!stamped) return
+  // Either way this click belongs to Studio, never to the page's own buttons and links.
   e.preventDefault()
   e.stopPropagation()
-  ipcRenderer.sendToHost(IPC.canvasSelect, {
-    file: stamped.dataset.canvasFile,
+  if (waiting) return
+  const found = stamped && {
+    file: stamped.dataset.canvasFile as string,
     line: Number(stamped.dataset.canvasLine || '0'),
     name: stamped.dataset.canvasName || 'element'
-  })
+  }
+  // The page-world picker hears this same click and answers by postMessage. If it stays silent, use
+  // the plain-HTML mark, or report that there is no source.
+  if (!stamped || 'canvasFallback' in stamped.dataset) waiting = setTimeout(() => endPick(found), 200)
+  else endPick(found)
+}
+
+/**
+ * One click, one selection. Picking stops HERE, before Studio answers, so nothing stays armed and a
+ * quick second click cannot select something else.
+ */
+function endPick(sel: { file: string; line: number; name: string } | null, cancelled = false): void {
+  if (!picking) return
+  setPicking(false)
+  if (sel) ipcRenderer.sendToHost(IPC.canvasSelect, sel)
+  else ipcRenderer.sendToHost(IPC.canvasPickEnd, { cancelled })
 }
 
 function setPicking(on: boolean): void {
   picking = on
+  if (waiting) clearTimeout(waiting)
+  waiting = null
   if (!on && overlay) overlay.style.display = 'none'
   document.body.style.cursor = on ? 'crosshair' : ''
   // Mirror to a DOM attribute — the one channel the page-world picker can read.
@@ -264,6 +289,13 @@ ipcRenderer.on(IPC.canvasSetPicker, (_e, on: boolean) => setPicking(on))
 
 window.addEventListener('mousemove', onMove, true)
 window.addEventListener('click', onClick, true)
+window.addEventListener('keydown', (e) => {
+  if (picking && e.key === 'Escape') endPick(null, true)
+}, true)
+// The pointer left the page: take the highlight with it.
+document.addEventListener('mouseleave', () => {
+  if (overlay) overlay.style.display = 'none'
+})
 window.addEventListener('DOMContentLoaded', () => {
   ensureOverlay()
   installPagePicker()

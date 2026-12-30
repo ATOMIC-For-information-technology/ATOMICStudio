@@ -21,6 +21,7 @@ interface Props {
   pickMode: boolean
   onTogglePick: () => void
   onSelect: (sel: CanvasSelection) => void
+  onPickEnd: (cancelled: boolean) => void
   onError: (err: CanvasError) => void
 }
 
@@ -32,7 +33,7 @@ type DeviceMode = 'desktop' | 'iphone' | 'ipad' | 'all'
  * still works via the DeviceFrame webview.
  */
 export function PreviewPane({ url, status, onStart,
-  startLabel, preloadUrl, pickMode, onTogglePick, onSelect, onError }: Props): React.JSX.Element {
+  startLabel, preloadUrl, pickMode, onTogglePick, onSelect, onPickEnd, onError }: Props): React.JSX.Element {
   const { t, tr, codeDir } = useTranslation()
   /* Set on each Arabic sentence, never on the toolbar: the window keeps its left-to-right layout. */
   const sayDir = codeDir ? ('rtl' as const) : undefined
@@ -202,6 +203,7 @@ export function PreviewPane({ url, status, onStart,
               preloadUrl={preloadUrl}
               pickMode={pickMode}
               onSelect={onSelect}
+              onPickEnd={onPickEnd}
               onError={d.id === 'desktop' || mode !== 'all' ? onError : undefined}
               zoom={zoom}
             />

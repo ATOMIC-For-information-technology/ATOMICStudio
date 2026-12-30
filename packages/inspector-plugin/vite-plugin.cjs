@@ -18,6 +18,12 @@ module.exports = function inspectorVitePlugin(opts = {}) {
     name: 'atomic-studio-inspector',
     enforce: 'pre',
     apply: 'serve', // dev only
+    /* enforce:'pre' is not enough: @vitejs/plugin-react is 'pre' too, comes first (config-file plugins
+       precede ours) and adds ~19 lines on top, so every stamp pointed 19 lines too low. */
+    configResolved(config) {
+      const at = config.plugins.findIndex((p) => p.name === 'atomic-studio-inspector')
+      if (at > 0) config.plugins.unshift(...config.plugins.splice(at, 1))
+    },
     async transform(code, id) {
       const clean = id.split('?')[0]
       if (clean.includes('node_modules')) return null
