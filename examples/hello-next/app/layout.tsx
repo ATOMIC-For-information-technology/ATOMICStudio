@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Hello Next — ATOMIC Studio',
+  title: 'Welcome to ATOMIC Studio',
   description: 'Minimal Next.js App Router example for ATOMIC Studio'
 }
 

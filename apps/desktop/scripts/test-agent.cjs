@@ -44,7 +44,7 @@ fs.mkdirSync(WORKDIR, { recursive: true })
 // Transpile the main-process modules the agent needs (CJS, node platform).
 execSync(
   `"${esbuild}" ` +
-    ['agent', 'providers', 'fs-service', 'diff', 'terminal', 'undo', 'keyvault', 'util', 'index-service', 'static-server', 'git', 'git-exec', 'git-core', 'git-history', 'git-snapshot', 'git-insight', 'forge', 'forge-github', 'forge-atomic', 'forge-gitlab', 'identity', 'remote', 'git-provision', 'audit', 'ai-edit', 'workspaces', 'docker', 'projects', 'policy', 'insight', 'ledger', 'security', 'compliance', 'decisions', 'analytics', 'drift', 'design', 'models', 'apply-tokens', 'impact', 'dependency', 'testgen', 'runbook', 'publish', 'watcher', 'mcp', 'extensions', 'previewctl', 'memory', 'memory-file', 'process-manager', 'mode', 'menu', 'language', 'media', 'pty', 'buildmetrics']
+    ['agent', 'providers', 'fs-service', 'diff', 'terminal', 'undo', 'keyvault', 'util', 'index-service', 'static-server', 'git', 'git-exec', 'git-core', 'git-history', 'git-snapshot', 'git-insight', 'forge', 'forge-github', 'forge-atomic', 'forge-gitlab', 'identity', 'remote', 'git-provision', 'audit', 'ai-edit', 'workspaces', 'docker', 'projects', 'starter-page', 'policy', 'insight', 'ledger', 'security', 'compliance', 'decisions', 'analytics', 'drift', 'design', 'models', 'apply-tokens', 'impact', 'dependency', 'testgen', 'runbook', 'publish', 'watcher', 'mcp', 'extensions', 'previewctl', 'memory', 'memory-file', 'process-manager', 'mode', 'menu', 'language', 'media', 'pty', 'buildmetrics']
       .map((m) => `"${path.join(SRC, 'main', m + '.ts')}"`)
       .join(' ') +
     ` --outdir="${path.join(WORKDIR, 'main')}" --format=cjs --platform=node --log-level=silent`,

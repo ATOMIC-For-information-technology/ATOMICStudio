@@ -93,7 +93,7 @@ async function run() {
   const editReq = {
     projectPath: EXAMPLE,
     file: COPY_REL,
-    line: 8, // the <h1> in main.tsx, as the inspector stamp would report
+    line: 7, // the <h1> in main.tsx, as the inspector stamp would report
     elementName: 'h1',
     instruction: 'Change the heading text to exactly "ATOMIC Studio works" and make the heading color green.',
     provider: 'gemini'
@@ -127,7 +127,7 @@ async function run() {
   // product's routing.ts is untouched). This still exercises the real DAG,
   // dependsOn/injectFrom chaining, and stopOnError.
   const beforeWf = readFileSync(COPY_ABS, 'utf8')
-  const wf = polishWorkflow(COPY_REL, 'Make the "Click me" button visually nicer and more prominent.', 'button', beforeWf)
+  const wf = polishWorkflow(COPY_REL, 'Make the "Set it in motion" button visually nicer and more prominent.', 'button', beforeWf)
   const forceGemini = () => ({ providerId: 'gemini', model: undefined })
   const wfRun = await withRetry(
     () =>

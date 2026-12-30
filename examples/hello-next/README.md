@@ -6,8 +6,8 @@ A minimal Next.js App Router starter project for ATOMIC Studio.
 
 - `app/layout.tsx` — Minimal root HTML layout and metadata
 - `app/page.tsx` — The main application page
-- `app/globals.css` — Clean, dependency-light styles
-- `components/Card.tsx` — Reusable interactive React client component
+- `app/globals.css` — The welcome page styles (four colours at the top drive the page)
+- `components/Card.tsx` — The orbits and their button, an interactive React client component
 
 ## Getting Started
 
