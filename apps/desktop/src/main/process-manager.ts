@@ -63,7 +63,10 @@ export class ProcessManager extends EventEmitter {
       return { path: projectPath, name, framework: 'static-html', devScript: null }
     }
 
-    return { path: projectPath, name, framework, devScript }
+    // Angular CLI projects start through `ng`. Without the CLI, an Angular project that has Vite is
+    // a Vite project, and needs the stamped runner for click-to-edit just like any other.
+    const viteRunner = framework === 'angular' && Boolean(deps.vite) && !deps['@angular/cli']
+    return { path: projectPath, name, framework, devScript, ...(viteRunner ? { viteRunner } : {}) }
   }
 
   /** Start the dev server for a project. No-op if one is already running. */
@@ -97,7 +100,8 @@ export class ProcessManager extends EventEmitter {
     // "No dev/start script", on a folder this runner serves perfectly well. Widening the
     // static-html fallback instead would NOT work: that index.html loads /src/main.tsx, which needs
     // Vite's transform, so the static server would render a broken page rather than an honest error.
-    const stamped = project.framework === 'vite' ? resolveStampPaths() : null
+    const usesVite = project.framework === 'vite' || project.viteRunner === true
+    const stamped = usesVite ? resolveStampPaths() : null
     const devScript = project.devScript
 
     if (!stamped && !devScript) {
@@ -105,7 +109,7 @@ export class ProcessManager extends EventEmitter {
         status: 'error',
         url: null,
         error:
-          project.framework === 'vite'
+          usesVite
             ? 'This is a Vite project, but Studio could not load its own Vite runner and package.json has no "dev"/"start"/"serve" script to fall back on. Add "dev": "vite" to its scripts.'
             : 'No "dev"/"start"/"serve" script found in package.json — add one that starts this project, e.g. "dev": "vite".'
       })

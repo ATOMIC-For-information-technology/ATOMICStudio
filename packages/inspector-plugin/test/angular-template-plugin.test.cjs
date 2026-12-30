@@ -13,9 +13,14 @@
  * 9. transformAngular entry point and path normalisation
  * 10. Vite plugin integration (Angular + React JSX regression)
  * 11. Runtime angularSource resolution & safe fallback (no fabricated locations)
- * 12. Framework detection (Angular, React, Vue, Svelte, Next, Vite)
+ * 12. Code that is not an Angular template is left alone, and stamped code still parses
+ * 13. The hello-angular example served by a real Vite dev server
+ *
+ * Framework detection is covered by apps/desktop/scripts/test-agent.cjs.
  */
 const assert = require('node:assert')
+const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const {
   stampTemplateHtml,
@@ -55,6 +60,23 @@ async function testAsync(name, fn) {
     console.error(err)
   }
 }
+
+/** A throwaway project folder whose package.json has the given dependencies. */
+const tempRoots = []
+function projectWith(dependencies) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'inspector-test-')))
+  tempRoots.push(root)
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ dependencies }))
+  return root
+}
+const angularRoot = () => projectWith({ '@angular/core': '^18.0.0' })
+
+const parseTs = (code) =>
+  require('@babel/core').parseSync(code, {
+    babelrc: false,
+    configFile: false,
+    parserOpts: { plugins: ['typescript', 'decorators-legacy'] }
+  })
 
 async function main() {
   console.log('\n--- Running Angular Click-to-Edit Test Suite ---')
@@ -219,7 +241,7 @@ export class InlineCardComponent {}`
 
 // 10. Inline templates with single or double quotes
 test('10. Inline templates with single quotes', () => {
-  const tsCode = `@Component({
+  const tsCode = `import { Component } from '@angular/core'; @Component({
   selector: 'app-mini',
   template: '<div class="mini"><span>Hi</span></div>'
 })
@@ -235,7 +257,8 @@ export class MiniComponent {}`
 // 11. transformAngular entry point and path normalisation
 test('11. transformAngular: handles external html and ts files, ignores node_modules and d.ts', () => {
   const htmlCode = `<h1>Title</h1>`
-  const htmlRes = transformAngular(htmlCode, 'b:\\Kalvium\\OSS\\ATOMICStudio\\src\\app\\app.component.html', 'b:\\Kalvium\\OSS\\ATOMICStudio')
+  const root = angularRoot()
+  const htmlRes = transformAngular(htmlCode, path.join(root, 'src', 'app', 'app.component.html'), root)
   assert(htmlRes !== null)
   assert(htmlRes.includes('data-canvas-file="src/app/app.component.html"'))
 
@@ -244,11 +267,14 @@ test('11. transformAngular: handles external html and ts files, ignores node_mod
 
   const dtsRes = transformAngular(`export declare class X {}`, 'src/types.d.ts')
   assert.strictEqual(dtsRes, null)
+
+  // Windows separators become forward slashes on every platform.
+  assert.strictEqual(normaliseFilePath('src\\app\\app.component.html?raw', ''), 'src/app/app.component.html')
 })
 
 // 12. Vite plugin integration: Angular templates + React JSX regression
   await testAsync('12. Vite plugin: transforms Angular templates and preserves React JSX stamping', async () => {
-    const projectRoot = path.resolve(process.cwd(), 'test-root')
+    const projectRoot = angularRoot()
     const plugin = inspectorVitePlugin({ projectRoot })
 
     // 1. Angular HTML
@@ -262,7 +288,7 @@ test('11. transformAngular: handles external html and ts files, ignores node_mod
 
     // 2. Angular TS with inline template
     const angularTs = await plugin.transform(
-      `@Component({ template: '<p>Inline</p>' }) export class X {}`,
+      `import { Component } from '@angular/core'; @Component({ template: '<p>Inline</p>' }) export class X {}`,
       path.resolve(projectRoot, 'src/app/x.component.ts')
     )
     assert(angularTs !== null)
@@ -288,48 +314,11 @@ test('11. transformAngular: handles external html and ts files, ignores node_mod
 
 // 13. Runtime angularSource simulation matching preview.ts PAGE_WORLD_PICKER
 test('13. Runtime angularSource: resolves component metadata and safely falls back', () => {
-  // Simulate preview.ts angularSource function
-  function angularSource(el, mockWindow) {
-    var comp = null
-    if (mockWindow.ng && typeof mockWindow.ng.getOwningComponent === 'function') {
-      try {
-        comp = mockWindow.ng.getOwningComponent(el) || (typeof mockWindow.ng.getComponent === 'function' ? mockWindow.ng.getComponent(el) : null)
-      } catch (e) {
-        comp = null
-      }
-    }
-    if (!comp && el.__ngContext__) {
-      var ctx = el.__ngContext__
-      if (Array.isArray(ctx)) {
-        comp = ctx[8] || null
-        if (!comp || typeof comp !== 'object') {
-          for (var i = 0; i < ctx.length; i++) {
-            if (ctx[i] && typeof ctx[i] === 'object' && ctx[i].constructor && (ctx[i].constructor.ɵcmp || ctx[i].constructor.ɵfac)) {
-              comp = ctx[i]
-              break
-            }
-          }
-        }
-      } else if (typeof ctx === 'object') {
-        comp = ctx.component || ctx
-      }
-    }
-    if (!comp || typeof comp !== 'object') return null
-
-    var ctor = comp.constructor
-    if (!ctor) return null
-
-    var cmpDef = ctor.ɵcmp || ctor.ɵdir || null
-    var debugInfo = (cmpDef && cmpDef.debugInfo) || ctor.debugInfo || null
-
-    var file = (debugInfo && (debugInfo.filePath || debugInfo.file)) || ctor.__file || (cmpDef && cmpDef.type && cmpDef.type.__file) || null
-    if (!file || typeof file !== 'string') return null
-
-    var line = (debugInfo && (debugInfo.lineNumber || debugInfo.line)) || 0
-    var name = (cmpDef && cmpDef.type && cmpDef.type.name) || ctor.name || (el.tagName ? el.tagName.toLowerCase() : 'component')
-
-    return { file: file, line: Number(line) || 0, name: name }
-  }
+  // Run the REAL function: it lives inside a script string in preview.ts, so cut it out of there.
+  const previewSource = fs.readFileSync(path.resolve(__dirname, '../../../apps/desktop/src/preload/preview.ts'), 'utf8')
+  const fnText = /  function angularSource\(el\) \{[\s\S]*?\n  \}\n/.exec(previewSource)
+  assert(fnText, 'angularSource not found in preview.ts')
+  const angularSource = (el, mockWindow) => new Function('window', `${fnText[0]}; return angularSource`)(mockWindow)(el)
 
   // A. Component with debugInfo (Angular 17/18+)
   class TestAppComponent {}
@@ -380,30 +369,112 @@ test('13. Runtime angularSource: resolves component metadata and safely falls ba
   assert.strictEqual(resD, null)
 })
 
-// 14. Framework detection in ProcessManager
-test('14. Framework detection: correctly identifies Angular alongside other frameworks', () => {
-  // Test framework detection logic from process-manager.ts
-  function detectFramework(deps) {
-    if (deps.expo) return 'expo'
-    if (deps.next) return 'next'
-    if (deps['@angular/core'] || deps['@angular/cli']) return 'angular'
-    if (deps.vite || deps['@vitejs/plugin-react']) return 'vite'
-    if (deps.vue) return 'vue'
-    if (deps.svelte) return 'svelte'
-    if (deps.react) return 'react'
-    return 'unknown'
-  }
+const COMPONENT = `import { Component } from '@angular/core'\n`
 
-  assert.strictEqual(detectFramework({ '@angular/core': '^18.0.0' }), 'angular')
-  assert.strictEqual(detectFramework({ '@angular/cli': '^18.0.0' }), 'angular')
-  assert.strictEqual(detectFramework({ next: '14.0.0', react: '18.0.0' }), 'next')
-  assert.strictEqual(detectFramework({ vite: '5.0.0' }), 'vite')
-  assert.strictEqual(detectFramework({ vue: '3.0.0' }), 'vue')
-  assert.strictEqual(detectFramework({ svelte: '4.0.0' }), 'svelte')
-  assert.strictEqual(detectFramework({ react: '18.0.0' }), 'react')
-  assert.strictEqual(detectFramework({ lodash: '4.0.0' }), 'unknown')
+test('14. Double-quoted templates: the stamp is escaped and the file still parses', () => {
+  const code = `${COMPONENT}@Component({ template: "<p class=\\"a\\">Hello</p>" })\nexport class X {}`
+  const out = stampInlineComponentTemplates(code, 'src/x.component.ts')
+  const value = parseTs(out).program.body[1].declaration.decorators[0].expression.arguments[0].properties[0].value.value
+  assert.strictEqual(value, '<p class="a" data-canvas-file="src/x.component.ts" data-canvas-line="2" data-canvas-name="p">Hello</p>')
 })
 
+test('15. Awkward file names cannot break out of the attribute or the literal', () => {
+  for (const q of ['"', "'", '`']) {
+    const code = `${COMPONENT}@Component({ template: ${q}<p>Hi</p>${q} })\nexport class X {}`
+    const out = stampInlineComponentTemplates(code, 'src/it\'s "a" `b` ${c} {{d}} & <e>.ts')
+    const node = parseTs(out).program.body[1].declaration.decorators[0].expression.arguments[0].properties[0].value
+    const value = node.type === 'StringLiteral' ? node.value : node.quasis[0].value.cooked
+    if (node.type === 'TemplateLiteral') assert.strictEqual(node.expressions.length, 0)
+    assert(value.includes('data-canvas-file="src/it\'s &quot;a&quot; `b` $&#123;c} &#123;&#123;d}} &amp; &lt;e>.ts"'), value)
+  }
+})
+
+test('16. Only a real Angular @Component is touched', () => {
+  const same = (code) => assert.strictEqual(stampInlineComponentTemplates(code, 'src/a.ts'), code)
+  same(`// works like @Component\nexport const mail = { template: "<p>Hello</p>" }`)
+  same(`${COMPONENT}export const mail = { template: "<p>Hello</p>" }`)
+  same(`${COMPONENT}// @Component({ template: "<p>Hello</p>" })\nexport const s = '@Component({ template: \`<p></p>\` })'`)
+  same(`import { Component } from './mine'\n// not @angular/core\n@Component({ template: '<p>Hello</p>' })\nexport class X {}`)
+  same(`${COMPONENT}@Component({ templateUrl: './x.component.html' })\nexport class X {}`)
+  same(`${COMPONENT}@Component({ selector: 'x', data: { template: '<p>Hello</p>' } })\nexport class X {}`)
+  // ...under any local name.
+  assert(stampInlineComponentTemplates(`import { Component as C } from '@angular/core'\n@C({ template: '<p>a</p>' }) class X {}`, 'a.ts').includes(ATTR_FILE))
+  assert(stampInlineComponentTemplates(`import * as ng from '@angular/core'\n@ng.Component({ template: '<p>a</p>' }) class X {}`, 'a.ts').includes(ATTR_FILE))
+})
+
+test('17. "${...}" inside a template is left exactly as written', () => {
+  const code = COMPONENT + 'const n = 1\n@Component({ template: `<b>${n <max ? "<i>" : ">"}</b><p class="${n}">x</p>` })\nexport class X {}'
+  const out = stampInlineComponentTemplates(code, 'a.ts')
+  assert(out.includes('${n <max ? "<i>" : ">"}</b><p class="${n}" data-canvas-file="a.ts"'), out)
+  assert.strictEqual(out.split(ATTR_FILE).length - 1, 2)
+  parseTs(out)
+})
+
+test('18. Angular control flow and unquoted attributes', () => {
+  const html = '@if (a<b && f(")")) {<p>x</p>} @else if (c<d) {<br/>}\n@let y = a<b;\n<a href=/docs/>me@example.com (a)</a>'
+  const out = stampTemplateHtml(html, 'a.html')
+  assert(out.startsWith('@if (a<b && f(")")) {<p data-canvas-file='))
+  assert(out.includes('@else if (c<d) {<br data-canvas-file="a.html" data-canvas-line="1" data-canvas-name="br"/>}'))
+  assert(out.includes('@let y = a<b;'))
+  assert(out.includes('<a href=/docs/ data-canvas-file="a.html" data-canvas-line="3" data-canvas-name="a">me@example.com'))
+})
+
+test('19. "?raw" and other imports: valid modules, and only in Angular projects', () => {
+  const root = angularRoot()
+  const other = projectWith({ react: '^18.0.0' })
+  const raw = `export default ${JSON.stringify('<p class="a">Hi</p>\n<b>x</b>')}`
+  const at = (r, name) => path.join(r, 'src', name)
+
+  const out = transformAngular(raw, at(root, 'a.component.html?raw'), root)
+  assert.strictEqual(
+    JSON.parse(out.replace('export default ', '')),
+    '<p class="a" data-canvas-file="src/a.component.html" data-canvas-line="1" data-canvas-name="p">Hi</p>\n' +
+      '<b data-canvas-file="src/a.component.html" data-canvas-line="2" data-canvas-name="b">x</b>'
+  )
+  assert.strictEqual(transformAngular(raw, at(root, 'snippet.html?raw'), root), null)
+  assert.strictEqual(transformAngular(raw, at(root, 'x.component.ts?raw'), root), null)
+  assert.strictEqual(transformAngular('export default "/src/a.component.html"', at(root, 'a.component.html?url'), root), null)
+  assert.strictEqual(transformAngular(raw, at(other, 'a.component.html?raw'), other), null)
+  assert.strictEqual(transformAngular('<p>Hi</p>', at(other, 'a.component.html'), other), null)
+  assert.strictEqual(transformAngular('<p>Hi</p>', at(root, 'page.html'), root), null)
+})
+
+test('20. Stamping only adds attributes: without them the template is byte-identical', () => {
+  const example = path.resolve(__dirname, '../../../examples/hello-angular/src/app/app.component.html')
+  const html = fs.readFileSync(example, 'utf8')
+  const out = stampTemplateHtml(html, 'src/app/app.component.html')
+  assert.strictEqual(out.replace(/ data-canvas-(?:file|line|name)="[^"]*"/g, ''), html)
+})
+
+await testAsync('21. Real Vite dev server: hello-angular is stamped, compiles, and other files are untouched', async () => {
+  const { pathToFileURL } = require('node:url')
+  const exampleRoot = path.resolve(__dirname, '../../../examples/hello-angular')
+  const fromExample = require('node:module').createRequire(path.join(exampleRoot, 'package.json'))
+  const vite = await import(pathToFileURL(path.join(path.dirname(fromExample.resolve('vite/package.json')), 'dist/node/index.js')).href)
+  const compiler = await import(pathToFileURL(path.join(path.dirname(fromExample.resolve('@angular/compiler/package.json')), 'fesm2022/compiler.mjs')).href)
+  const server = await vite.createServer({
+    root: exampleRoot,
+    logLevel: 'silent',
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+    plugins: [inspectorVitePlugin({ projectRoot: exampleRoot })]
+  })
+  try {
+    const external = (await server.transformRequest('/src/app/app.component.html?raw')).code
+    const html = JSON.parse(/export default (".*?[^\\]")/s.exec(external)[1])
+    assert(html.includes('data-canvas-file="src/app/app.component.html" data-canvas-line="2" data-canvas-name="h1"'))
+    const parsed = compiler.parseTemplate(html, 'app.component.html')
+    assert.deepStrictEqual(parsed.errors || [], [])
+
+    const inline = (await server.transformRequest('/src/app/inline-card.component.ts')).code
+    assert(/data-canvas-file=\\?"src\/app\/inline-card\.component\.ts/.test(inline))
+    assert((await server.transformRequest('/src/main.ts')).code.includes('bootstrapApplication'))
+  } finally {
+    await server.close()
+  }
+})
+
+  for (const root of tempRoots) fs.rmSync(root, { recursive: true, force: true })
   console.log(`\nTests finished: ${passed} passed, ${failed} failed.\n`)
   if (failed > 0) {
     process.exit(1)

@@ -9,10 +9,11 @@
  */
 const babel = require('@babel/core')
 const stampPlugin = require('./babel-plugin.cjs')
-const { transformAngular } = require('./angular-template-plugin.cjs')
+const { transformAngular, isAngularProject } = require('./angular-template-plugin.cjs')
 
 module.exports = function inspectorVitePlugin(opts = {}) {
   const projectRoot = opts.projectRoot || process.cwd()
+  const angular = isAngularProject(projectRoot)
   return {
     name: 'atomic-studio-inspector',
     enforce: 'pre',
@@ -21,17 +22,14 @@ module.exports = function inspectorVitePlugin(opts = {}) {
       const clean = id.split('?')[0]
       if (clean.includes('node_modules')) return null
 
-      // 1. Angular external templates (.component.html or .html) and inline templates in .ts
-      if (/\.(?:component\.html|html|ts)$/i.test(clean) && !/\.[jt]sx$/i.test(clean) && !/\.d\.ts$/i.test(clean)) {
+      // 1. Angular templates: *.component.html, and inline ones in .ts components
+      if (/\.(?:component\.html|ts)$/i.test(clean)) {
         try {
-          const angularResult = transformAngular(code, clean, projectRoot)
-          if (angularResult) {
-            return { code: angularResult, map: null }
-          }
+          const stamped = transformAngular(code, id, projectRoot, angular)
+          return stamped ? { code: stamped, map: null } : null
         } catch {
-          // Fall through untouched if Angular transform fails
+          return null // e.g. a half-typed file: let the project's own transform report it
         }
-        if (!/\.[jt]sx$/.test(clean)) return null
       }
 
       // 2. React / JSX / TSX
