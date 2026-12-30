@@ -1,5 +1,6 @@
 import React from 'react'
 import { Icon } from '../Icon'
+import { useTranslation } from '../../i18n'
 
 interface Props {
   conflicts: number
@@ -21,24 +22,25 @@ interface Props {
  * DESIGN.md; never a solid status fill.
  */
 export function ConflictBanner({ conflicts, merging, rebasing, busy, onAbort, onContinue }: Props): React.JSX.Element | null {
+  const { t, tn } = useTranslation()
   if (!merging && !rebasing && conflicts === 0) return null
   const n = conflicts
-  const what = rebasing ? 'Rebase in progress' : n === 0 ? 'Merge in progress' : `${n} file${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} your attention`
+  const what = rebasing ? t('scm.merge.rebasing') : n === 0 ? t('scm.merge.merging') : tn('scm.merge.attention', n)
   return (
     <div className="scm-strip scm-strip-warn" role="status">
       <Icon name="alert" size={12} />
       <strong>{what}</strong>
-      {n > 0 && <span className="muted">— open each file and pick which version to keep.</span>}
+      {n > 0 && <span className="muted">{t('scm.merge.openEach')}</span>}
       <span className="spacer" />
       {rebasing ? (
-        <span className="muted">Finish or abort it in the terminal.</span>
+        <span className="muted">{t('scm.merge.inTerminal')}</span>
       ) : (
         <>
-          <button type="button" className="btn btn-sm" disabled={busy} onClick={onAbort} title="Throw the whole merge away and go back">
-            Abort merge
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={onAbort} title={t('scm.merge.abortTitle')}>
+            {t('scm.merge.abort')}
           </button>
-          <button type="button" className="btn btn-sm btn-primary" disabled={busy || n > 0} onClick={onContinue} title={n > 0 ? 'Resolve every file first' : 'Finish the merge'}>
-            Finish merge
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy || n > 0} onClick={onContinue} title={n > 0 ? t('scm.merge.resolveFirst') : t('scm.merge.finishTitle')}>
+            {t('scm.merge.finish')}
           </button>
         </>
       )}

@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react'
 import { Icon } from './Icon'
+import { speak } from '../../../shared/say'
+import { useTranslation } from '../i18n'
 import { DEVICES } from '../devices'
 import { DeviceFrame, reloadAllPreviews } from './DeviceFrame'
 import type { CanvasError, CanvasSelection, SimulatorDevice } from '../../../shared/types'
@@ -31,6 +33,9 @@ type DeviceMode = 'desktop' | 'iphone' | 'ipad' | 'all'
  */
 export function PreviewPane({ url, status, onStart,
   startLabel, preloadUrl, pickMode, onTogglePick, onSelect, onError }: Props): React.JSX.Element {
+  const { t, tr, codeDir } = useTranslation()
+  /* Set on each Arabic sentence, never on the toolbar: the window keeps its left-to-right layout. */
+  const sayDir = codeDir ? ('rtl' as const) : undefined
   const [mode, setMode] = useState<DeviceMode>('desktop')
   const [sims, setSims] = useState<SimulatorDevice[]>([])
   const [simOpen, setSimOpen] = useState(false)
@@ -50,13 +55,13 @@ export function PreviewPane({ url, status, onStart,
       if (!url) return
       setSimOpen(false)
       setSimBusy(true)
-      setSimMsg(`Booting ${name}…`)
+      setSimMsg(tr.tf('shell.preview.simBooting', { name: tr.ltr(name) }))
       const res = await window.studio.openInSimulator(udid, url)
       setSimBusy(false)
-      setSimMsg(res.ok ? `Opened in ${name}. Check the Simulator window.` : res.error ?? 'Simulator failed.')
+      setSimMsg(res.ok ? tr.tf('shell.preview.simOpened', { name: tr.ltr(name) }) : speak(tr, res.said, res.error ?? tr.t('shell.preview.simFailed')))
       setTimeout(() => setSimMsg(null), 6000)
     },
-    [url]
+    [url, tr]
   )
 
   const shown = mode === 'all' ? DEVICES : DEVICES.filter((d) => d.id === mode)
@@ -83,9 +88,10 @@ export function PreviewPane({ url, status, onStart,
           <button
             className={`btn btn-sm ${pickMode ? 'toggled' : ''}`}
             onClick={onTogglePick}
-            title="Click an element in the preview, then describe a change"
+            dir={sayDir}
+            title={t('shell.preview.pickTitle')}
           >
-            {pickMode ? 'Click an element…' : 'Select element'}
+            {pickMode ? t('shell.preview.picking') : t('shell.preview.pick')}
           </button>
         )}
         <div className="seg">
@@ -95,21 +101,21 @@ export function PreviewPane({ url, status, onStart,
               className={`seg-btn ${mode === m ? 'active' : ''}`}
               onClick={() => setMode(m)}
             >
-              {m === 'desktop' ? <><Icon name="monitor" size={12} /> Desktop</>
+              {m === 'desktop' ? <><Icon name="monitor" size={12} /> {t('shell.preview.desktop')}</>
                 : m === 'iphone' ? <><Icon name="phone" size={12} /> iPhone</>
                 : m === 'ipad' ? <><Icon name="tablet" size={12} /> iPad</>
-                : <><Icon name="devices" size={12} /> All</>}
+                : <><Icon name="devices" size={12} /> {t('shell.preview.all')}</>}
             </button>
           ))}
         </div>
-        <div className="preview-url">{url ?? 'no preview running'}</div>
+        <div className="preview-url" dir={url ? undefined : sayDir}>{url ?? t('shell.preview.noUrl')}</div>
         <div className="preview-actions">
           <button
             className={`preview-action-btn ${refreshing ? 'spinning' : ''}`}
             onClick={refresh}
             disabled={!url}
-            title="Refresh the preview"
-            aria-label="Refresh the preview"
+            title={t('shell.preview.refresh')}
+            aria-label={t('shell.preview.refresh')}
           >
             <Icon name="refresh" size={13} />
           </button>
@@ -117,31 +123,31 @@ export function PreviewPane({ url, status, onStart,
             className="preview-action-btn"
             onClick={() => url && void window.studio.openExternal(url)}
             disabled={!url}
-            title="Open in your default browser"
-            aria-label="Open in your default browser"
+            title={t('shell.preview.openExternal')}
+            aria-label={t('shell.preview.openExternal')}
           >
             <Icon name="external-link" size={13} />
           </button>
-          <div className="zoom-group" role="group" aria-label="Zoom preview">
-            <button className="zoom-btn" onClick={zoomOut} disabled={zoomIndex === 0} title="Zoom out" aria-label="Zoom out">
+          <div className="zoom-group" role="group" aria-label={t('shell.preview.zoomGroup')}>
+            <button className="zoom-btn" onClick={zoomOut} disabled={zoomIndex === 0} title={t('shell.preview.zoomOut')} aria-label={t('shell.preview.zoomOut')}>
               <Icon name="minus" size={11} />
             </button>
-            <span className="zoom-label">{zoom == null ? 'Fit' : `${zoom}%`}</span>
+            <span className="zoom-label">{zoom == null ? t('shell.preview.fit') : `${zoom}%`}</span>
             <button
               className="zoom-btn"
               onClick={zoomIn}
               disabled={zoomIndex === ZOOM_STEPS.length - 1}
-              title="Zoom in"
-              aria-label="Zoom in"
+              title={t('shell.preview.zoomIn')}
+              aria-label={t('shell.preview.zoomIn')}
             >
               <Icon name="plus" size={11} />
             </button>
             <button
               className={`zoom-btn zoom-fit ${zoom == null ? 'active' : ''}`}
               onClick={() => setZoom(null)}
-              title="Fit to canvas"
+              title={t('shell.preview.fitTitle')}
             >
-              Fit
+              {t('shell.preview.fit')}
             </button>
           </div>
         </div>
@@ -150,17 +156,18 @@ export function PreviewPane({ url, status, onStart,
             className="btn btn-sm"
             disabled={!url || simBusy}
             onClick={() => setSimOpen((v) => !v)}
-            title="Open the running app in a real iOS Simulator (macOS + Xcode)"
+            dir={sayDir}
+            title={t('shell.preview.simTitle')}
           >
-            {simBusy ? 'Opening…' : <><Icon name="phone" size={12} /> iOS Simulator <Icon name="chevron-down" size={11} /></>}
+            {simBusy ? t('shell.preview.simOpening') : <><Icon name="phone" size={12} /> {t('shell.preview.sim')} <Icon name="chevron-down" size={11} /></>}
           </button>
           {simOpen && (
             <div className="sim-dropdown">
               {sims.length === 0 ? (
-                <div className="sim-empty">
-                  No simulators found.
+                <div className="sim-empty" dir={sayDir}>
+                  {t('shell.preview.simNone')}
                   <br />
-                  Install Xcode, then open it once.
+                  {t('shell.preview.simInstall')}
                 </div>
               ) : (
                 sims.map((s) => (
@@ -173,7 +180,7 @@ export function PreviewPane({ url, status, onStart,
                     <span className={`sim-dot ${s.state === 'Booted' ? 'on' : ''}`} />
                     {/* The dot's colour is the whole difference between a booted simulator and a
                         cold one — say it, don't only paint it. */}
-                    <span className="sr-only">{s.state === 'Booted' ? 'Running — ' : 'Not running — '}</span>
+                    <span className="sr-only">{s.state === 'Booted' ? t('shell.preview.simRunning') : t('shell.preview.simNotRunning')}</span>
                     {s.name} <span className="sim-runtime">{s.runtime}</span>
                   </button>
                 ))
@@ -183,7 +190,7 @@ export function PreviewPane({ url, status, onStart,
         </div>
       </div>
 
-      {simMsg && <div className="sim-msg">{simMsg}</div>}
+      {simMsg && <div className="sim-msg" dir={sayDir ? 'auto' : undefined}>{simMsg}</div>}
 
       <div className={`preview-body ${mode === 'all' ? 'row' : 'single'}`}>
         {url ? (
@@ -201,18 +208,18 @@ export function PreviewPane({ url, status, onStart,
           ))
         ) : (
           <div className="canvas-empty">
-            <div className="canvas-empty-card">
-              <h2>Live preview</h2>
+            <div className="canvas-empty-card" dir={sayDir}>
+              <h2>{t('shell.preview.title')}</h2>
               <p>
                 {status === 'starting'
-                  ? 'Starting…'
+                  ? t('shell.preview.starting')
                   : status === 'error'
-                    ? 'The last attempt to start failed — click below to try again.'
-                    : 'Click below to see your app here — on desktop, phone, or a real iOS Simulator.'}
+                    ? t('shell.preview.failed')
+                    : t('shell.preview.idle')}
               </p>
               {onStart && status !== 'starting' && (
                 <button className="btn btn-primary" onClick={onStart}>
-                  {startLabel ?? 'Run preview'}
+                  {startLabel ?? t('shell.preview.run')}
                 </button>
               )}
             </div>

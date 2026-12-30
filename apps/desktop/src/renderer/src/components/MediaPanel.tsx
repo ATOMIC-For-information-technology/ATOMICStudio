@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon } from './Icon'
 import type { MediaKind, MediaProviderInfo, MediaReceipt, MediaUsage } from '../../../shared/types'
-import { isUsableSourceImage } from '../../../shared/media'
+import { isUsableSourceImage, mediaModelLabel, mediaPlanNote } from '../../../shared/media'
+import { EN, speak, type Said, type Translator } from '../../../shared/say'
+import { useTranslation } from '../i18n'
 
 interface Props {
   projectPath: string
@@ -11,10 +13,10 @@ interface Props {
 }
 
 /** Bytes as something a person reads, not a number they have to divide. */
-function human(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+function human(bytes: number, tr: Translator = EN): string {
+  if (bytes < 1024) return tr.tf('tools.media.size.b', { n: bytes })
+  if (bytes < 1024 * 1024) return tr.tf('tools.media.size.kb', { n: Math.round(bytes / 1024) })
+  return tr.tf('tools.media.size.mb', { n: (bytes / (1024 * 1024)).toFixed(1) })
 }
 
 /**
@@ -31,6 +33,7 @@ function human(bytes: number): string {
  * dead end, so anything the provider accepts can be typed in.
  */
 export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React.JSX.Element {
+  const { t, tf, tn, tr, codeDir } = useTranslation()
   const [providers, setProviders] = useState<MediaProviderInfo[]>([])
   const [kind, setKind] = useState<MediaKind>('image')
   const [providerId, setProviderId] = useState('')
@@ -39,7 +42,7 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
   const [size, setSize] = useState('')
   const [seconds, setSeconds] = useState<number | ''>('')
   const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState('')
+  const [note, setNote] = useState<{ note: string; said?: Said[] } | null>(null)
   const [items, setItems] = useState<MediaReceipt[]>([])
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [usage, setUsage] = useState<MediaUsage | null>(null)
@@ -75,7 +78,7 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
 
   // A long video render is minutes of nothing. Main narrates; the panel repeats it verbatim rather
   // than inventing a fake percentage.
-  useEffect(() => window.studio.onMediaProgress((ev) => setNote(ev.note)), [])
+  useEffect(() => window.studio.onMediaProgress((ev) => setNote(ev)), [])
 
   // Keep provider/model/size coherent whenever the kind or provider changes, so the form can never
   // sit in a combination that would be rejected on submit.
@@ -100,7 +103,7 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
         if (thumbs[it.file] !== undefined) continue
         const r = await window.studio.mediaDataUrl(projectPath, it.file)
         if (cancelled) return
-        setThumbs((t) => ({ ...t, [it.file]: r.ok && r.dataUrl ? r.dataUrl : '' }))
+        setThumbs((prev) => ({ ...prev, [it.file]: r.ok && r.dataUrl ? r.dataUrl : '' }))
       }
     })()
     return () => {
@@ -118,7 +121,7 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
   const generate = async (): Promise<void> => {
     if (!provider || busy) return
     setBusy(true)
-    setNote('')
+    setNote(null)
     try {
       const res = await window.studio.mediaGenerate({
         projectPath,
@@ -131,44 +134,44 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
         ...(sourceFile ? { sourceFile } : {})
       })
       if (!res.ok || !res.receipt) {
-        onMsg('err', res.error ?? 'Generation failed.')
+        onMsg('err', speak(tr, res.said, res.error ?? t('tools.media.failed')))
         return
       }
-      onMsg('ok', `Saved to ${res.receipt.file}`)
+      onMsg('ok', tf('tools.media.saved', { file: tr.ltr(res.receipt.file) }))
       await refresh()
     } finally {
       setBusy(false)
-      setNote('')
+      setNote(null)
     }
   }
 
   const remove = async (file: string): Promise<void> => {
     const res = await window.studio.mediaDelete(projectPath, file)
     if (!res.ok) {
-      onMsg('err', res.error ?? 'Could not delete that file.')
+      onMsg('err', speak(tr, res.said, res.error ?? t('tools.media.deleteFailed')))
       return
     }
-    setThumbs((t) => {
-      const next = { ...t }
+    setThumbs((prev) => {
+      const next = { ...prev }
       delete next[file]
       return next
     })
     await refresh()
   }
 
-  const cost = modelDef ? `about $${modelDef.approxUsd.toFixed(3)}` : 'an unknown amount'
+  const promptOf = (it: MediaReceipt): string => (it.promptUnknown ? t('tools.media.noPrompt') : it.prompt)
+  const cost = modelDef ? tf('tools.media.about', { usd: tr.ltr(`$${modelDef.approxUsd.toFixed(3)}`) }) : t('tools.media.unknownCost')
 
   return (
-    <div className="media-panel" data-testid="media-panel">
+    <div className="media-panel" data-testid="media-panel" dir={codeDir ? 'rtl' : undefined}>
       <div className="settings-subhead">
-        <Icon name="image" size={14} /> Create images &amp; video
+        <Icon name="image" size={14} /> {t('tools.media.title')}
       </div>
       <p className="muted small">
-        Generated on <strong>your own</strong> account — Studio adds nothing to the price and never sees your key. Files are
-        saved into <code>assets/generated</code> inside this project.
+        {t('tools.media.introA')}<strong>{t('tools.media.introYour')}</strong>{t('tools.media.introB')}<code dir={codeDir}>assets/generated</code>{t('tools.media.introC')}
       </p>
 
-      <div className="media-kind" role="group" aria-label="What to create">
+      <div className="media-kind" role="group" aria-label={t('tools.media.kindGroup')}>
         <button
           type="button"
           className={`btn btn-sm ${kind === 'image' ? 'btn-primary' : ''}`}
@@ -176,7 +179,7 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
           aria-pressed={kind === 'image'}
           data-testid="media-kind-image"
         >
-          Photo
+          {t('tools.media.photo')}
         </button>
         <button
           type="button"
@@ -185,55 +188,55 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
           aria-pressed={kind === 'video'}
           data-testid="media-kind-video"
         >
-          Video
+          {t('tools.media.video')}
         </button>
       </div>
 
       <div className="media-form">
         <label className="media-field">
-          <span className="muted small">Service</span>
+          <span className="muted small">{t('tools.media.service')}</span>
           <select
             className="text-input"
             value={provider?.id ?? ''}
             onChange={(e) => setProviderId(e.target.value)}
-            aria-label="Generation service"
+            aria-label={t('tools.media.serviceAria')}
             data-testid="media-provider"
           >
             {usable.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.label}
-                {p.hasKey ? '' : ' — no key yet'}
+                {tr.ltr(p.label)}
+                {p.hasKey ? '' : t('tools.media.noKeyYet')}
               </option>
             ))}
           </select>
         </label>
 
         <label className="media-field">
-          <span className="muted small">Model</span>
-          <select className="text-input" value={models.some((m) => m.id === model) ? model : ''} onChange={(e) => pickModel(e.target.value)} aria-label="Model">
+          <span className="muted small">{t('tools.media.model')}</span>
+          <select className="text-input" value={models.some((m) => m.id === model) ? model : ''} onChange={(e) => pickModel(e.target.value)} aria-label={t('tools.media.model')}>
             {models.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.label}
+                {mediaModelLabel(m, tr)}
               </option>
             ))}
-            <option value="">Something else (type it below)</option>
+            <option value="">{t('tools.media.otherModel')}</option>
           </select>
         </label>
 
         {/* Always editable: a model name we ship can go stale between releases, and the person using
             Studio should never have to wait for us to fix that. */}
         <label className="media-field">
-          <span className="muted small">Model id sent to {provider?.label ?? 'the service'}</span>
-          <input className="text-input" value={model} onChange={(e) => setModel(e.target.value)} aria-label="Model id" data-testid="media-model" spellCheck={false} />
+          <span className="muted small">{tf('tools.media.modelIdFor', { name: provider ? tr.ltr(provider.label) : t('tools.media.theService') })}</span>
+          <input className="text-input" value={model} onChange={(e) => setModel(e.target.value)} aria-label={t('tools.media.modelId')} dir={codeDir} data-testid="media-model" spellCheck={false} />
         </label>
 
         {!!modelDef?.sizes?.length && (
           <label className="media-field">
-            <span className="muted small">Shape</span>
-            <select className="text-input" value={size} onChange={(e) => setSize(e.target.value)} aria-label="Output size">
+            <span className="muted small">{t('tools.media.shape')}</span>
+            <select className="text-input" value={size} onChange={(e) => setSize(e.target.value)} aria-label={t('tools.media.shapeAria')}>
               {modelDef.sizes.map((s) => (
                 <option key={s} value={s}>
-                  {s}
+                  {tr.ltr(s)}
                 </option>
               ))}
             </select>
@@ -242,11 +245,11 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
 
         {kind === 'video' && !!modelDef?.durations?.length && (
           <label className="media-field">
-            <span className="muted small">Length</span>
-            <select className="text-input" value={seconds} onChange={(e) => setSeconds(Number(e.target.value))} aria-label="Video length in seconds">
+            <span className="muted small">{t('tools.media.length')}</span>
+            <select className="text-input" value={seconds} onChange={(e) => setSeconds(Number(e.target.value))} aria-label={t('tools.media.lengthAria')}>
               {modelDef.durations.map((d) => (
                 <option key={d} value={d}>
-                  {d} seconds
+                  {tn('tools.media.seconds', d)}
                 </option>
               ))}
             </select>
@@ -259,18 +262,18 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
           project with no file dialog and no upload of anything the user didn't generate here. */}
       {sourceCapable.length > 0 && (
         <label className="media-field media-source">
-          <span className="muted small">Start from a photo (optional)</span>
+          <span className="muted small">{t('tools.media.sourceOptional')}</span>
           <select
             className="text-input"
             value={sourceFile}
             onChange={(e) => setSourceFile(e.target.value)}
-            aria-label="Start from a photo"
+            aria-label={t('tools.media.source')}
             data-testid="media-source"
           >
-            <option value="">Start from nothing — describe it instead</option>
+            <option value="">{t('tools.media.sourceNone')}</option>
             {sourceCapable.map((m) => (
               <option key={m.file} value={m.file}>
-                {m.file.split('/').pop()}
+                {tr.ltr(m.file.split('/').pop() ?? '')}
               </option>
             ))}
           </select>
@@ -279,13 +282,13 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
 
       {!!sourceFile && (
         <div className="media-source-preview" data-testid="media-source-preview">
-          {thumbs[sourceFile] ? <img className="media-source-thumb" src={thumbs[sourceFile]} alt="The photo this will start from" /> : null}
+          {thumbs[sourceFile] ? <img className="media-source-thumb" src={thumbs[sourceFile]} alt={t('tools.media.sourceAlt')} /> : null}
           <div>
             <p className="small">
-              {kind === 'video' ? 'This photo becomes the first frame.' : 'This photo will be edited.'} Describe the change you want below.
+              {t(kind === 'video' ? 'tools.media.sourceFrame' : 'tools.media.sourceEdit')}
             </p>
             <button className="btn btn-sm" onClick={() => setSourceFile('')}>
-              Start from nothing instead
+              {t('tools.media.sourceClear')}
             </button>
           </div>
         </div>
@@ -297,15 +300,15 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
         placeholder={
           sourceFile
             ? kind === 'video'
-              ? 'Describe how it should move — "slow pan across the room".'
-              : 'Describe the change — "make the walls blue", "remove the sign".'
+              ? t('tools.media.hintMove')
+              : t('tools.media.hintChange')
             : kind === 'video'
-              ? 'Describe the shot — what happens, and how it looks.'
-              : 'Describe the picture you want.'
+              ? t('tools.media.hintShot')
+              : t('tools.media.hintPicture')
         }
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
-        aria-label="Describe what you want"
+        aria-label={t('tools.media.promptAria')}
         data-testid="media-prompt"
       />
 
@@ -313,15 +316,15 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
       {provider && !provider.hasKey && (
         <div className="media-nokey" data-testid="media-nokey">
           <p className="small">
-            No {provider.label} key on this computer yet. {provider.planNote}
+            {tf('tools.media.noKey', { name: tr.ltr(provider.label), plan: mediaPlanNote(provider, tr) })}
           </p>
           <div className="media-nokey-actions">
             <button className="btn btn-sm btn-primary" onClick={onOpenSettings}>
-              Add the key
+              {t('tools.media.addKey')}
             </button>
             {!!provider.keyUrl && (
               <button className="btn btn-sm" onClick={() => void window.studio.openExternal(provider.keyUrl)}>
-                Where do I get one?
+                {t('tools.media.whereKey')}
               </button>
             )}
           </div>
@@ -335,28 +338,28 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
           disabled={busy || !prompt.trim() || !model.trim() || !provider?.hasKey || !projectPath}
           data-testid="media-generate"
         >
-          {busy ? 'Creating…' : sourceFile ? (kind === 'video' ? 'Animate this photo' : 'Edit this photo') : kind === 'video' ? 'Create video' : 'Create photo'}
+          {t(busy ? 'tools.media.creating' : sourceFile ? (kind === 'video' ? 'tools.media.animate' : 'tools.media.edit') : kind === 'video' ? 'tools.media.createVideo' : 'tools.media.createPhoto')}
         </button>
         <span className="muted small">
-          {provider ? `Charged to your ${provider.label} account — ${cost} for this one.` : 'Pick a service.'}
+          {provider ? tf('tools.media.charged', { name: tr.ltr(provider.label), cost }) : t('tools.media.pickService')}
         </span>
       </div>
 
-      {busy && !!note && (
+      {busy && !!note?.note && (
         <p className="muted small media-note" data-testid="media-note">
-          {note}
+          {speak(tr, note.said, note.note)}
         </p>
       )}
 
       {!!usage && usage.generations > 0 && (
         <p className="muted small" data-testid="media-usage">
-          This session: {usage.generations} generated · about ${usage.estUsd.toFixed(2)} of your own credit
-          {usage.capUsd > 0 ? ` · budget $${usage.capUsd.toFixed(2)}` : ''}
+          {tf('tools.media.session', { n: usage.generations, usd: tr.ltr(`$${usage.estUsd.toFixed(2)}`) })}
+          {usage.capUsd > 0 ? tf('tools.media.budget', { usd: tr.ltr(`$${usage.capUsd.toFixed(2)}`) }) : ''}
         </p>
       )}
 
-      <div className="settings-subhead">In this project</div>
-      {items.length === 0 && <p className="muted small">Nothing generated yet.</p>}
+      <div className="settings-subhead">{t('tools.media.inProject')}</div>
+      {items.length === 0 && <p className="muted small">{t('tools.media.empty')}</p>}
       <div className="media-grid">
         {items.map((it) => (
           <figure key={it.file} className="media-tile" data-testid="media-tile">
@@ -364,7 +367,7 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
               it.kind === 'video' ? (
                 <video className="media-thumb" src={thumbs[it.file]} controls preload="metadata" />
               ) : (
-                <img className="media-thumb" src={thumbs[it.file]} alt={it.prompt} />
+                <img className="media-thumb" src={thumbs[it.file]} alt={promptOf(it)} />
               )
             ) : (
               <div className="media-thumb media-thumb-empty" aria-hidden="true">
@@ -372,26 +375,26 @@ export function MediaPanel({ projectPath, onMsg, onOpenSettings }: Props): React
               </div>
             )}
             <figcaption>
-              <span className="media-prompt-line" title={it.prompt}>
-                {it.prompt}
+              <span className="media-prompt-line" title={promptOf(it)}>
+                {promptOf(it)}
               </span>
               <span className="muted small">
-                {it.providerLabel}
-                {it.model ? ` · ${it.model}` : ''} · {human(it.bytes)}
-                {it.approxUsd !== null ? ` · ~$${it.approxUsd.toFixed(3)}` : ''}
+                {it.providerId ? tr.ltr(it.providerLabel) : t('tools.media.unknown')}
+                {it.model ? ` · ${tr.ltr(it.model)}` : ''} · {human(it.bytes, tr)}
+                {it.approxUsd !== null ? ` · ${tr.ltr(`~$${it.approxUsd.toFixed(3)}`)}` : ''}
               </span>
               {/* Filename only. The full path wrapped over five lines in the sidebar and buried the
                   facts above it; it is still one hover (or one "Copy path") away. */}
-              <span className="muted small media-path" title={it.file}>
+              <span className="muted small media-path" title={it.file} dir={codeDir}>
                 {it.file.split('/').pop()}
               </span>
             </figcaption>
             <div className="media-tile-actions">
-              <button className="btn btn-sm" onClick={() => void navigator.clipboard.writeText(it.file)} title="Copy the path to use in your app">
-                Copy path
+              <button className="btn btn-sm" onClick={() => void navigator.clipboard.writeText(it.file)} title={t('tools.media.copyPathTitle')}>
+                {t('tools.media.copyPath')}
               </button>
-              <button className="btn btn-sm" onClick={() => void remove(it.file)} title="Delete this file">
-                Delete
+              <button className="btn btn-sm" onClick={() => void remove(it.file)} title={t('tools.media.deleteTitle')}>
+                {t('tools.media.delete')}
               </button>
             </div>
           </figure>

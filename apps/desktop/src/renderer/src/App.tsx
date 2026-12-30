@@ -6,7 +6,7 @@ import { runEditorAction, focusEditor } from './editor-bridge'
 import { PreviewPane } from './components/PreviewPane'
 import { WelcomeScreen } from './components/WelcomeScreen'
 import { EditorEmptyState } from './components/EditorEmptyState'
-import { SettingsPanel, type SettingsTab } from './components/SettingsPanel'
+import { SettingsPanel, providerLabel, type SettingsTab } from './components/SettingsPanel'
 import { ActivityBar, type SidebarView } from './components/ActivityBar'
 import { ExtensionsView, type ExtItem } from './components/extensions'
 import { ExtensionDetail } from './components/extensions'
@@ -17,7 +17,7 @@ import { AccountPanel } from './components/AccountPanel'
 import { AgentPanel } from './components/AgentPanel'
 import { TerminalPanel } from './components/TerminalPanel'
 import { HistoryPanel } from './components/HistoryPanel'
-import { fixInstruction, kindProblemCount, verifyFix, type FixVerification, type ActionKind } from '../../shared/actionplan'
+import { depsProblemCount, fixInstruction, isLicenseItem, kindProblemCount, verifyFix, type FixVerification, type ActionKind } from '../../shared/actionplan'
 import { unsavedGuard, type UnsavedGuard, type UnsavedChoice } from '../../shared/worksafety'
 import {
   modeSurface,
@@ -31,6 +31,9 @@ import {
 import { testsClaim } from '../../shared/actionplan'
 import { describeDeletion, type DeletePreview } from '../../shared/deletesafety'
 import { key } from './keys'
+import { useTranslation, t as sayNow, tf as sayFmt, tn as sayCount, translator } from './i18n'
+import { undoLabel } from './components/undo-label'
+import { speak } from '../../shared/say'
 import { GitPanel } from './components/GitPanel'
 import { CommandPalette, type PaletteAction } from './components/CommandPalette'
 import { QuickOpen } from './components/QuickOpen'
@@ -137,6 +140,13 @@ interface OpenTab {
 }
 
 export function App(): React.JSX.Element {
+  /* Wording for the title bar, the status bar and the mode invitation (Arabic or English — the
+     language chosen on the Welcome screen). `tr` re-renders this component when the language changes. */
+  const { t: tr, tf: trf, tn: trn, tr: speaker, dir: uiDir } = useTranslation()
+  /* Arabic wording sits inside bars that are laid out left-to-right. Without its own direction a
+     closing "…" or "." is drawn at the START of the Arabic sentence, so each translated label is
+     marked right-to-left. In English this is `undefined`: not one attribute is added to the page. */
+  const sayDir = uiDir === 'rtl' ? ('rtl' as const) : undefined
   const [project, setProject] = useState<ProjectInfo | null>(null)
   /* True from mount until the "reopen last project" effect resolves (see below). While it's true,
      `project` being momentarily null is a loading state, not a real no-project state — the panelTab
@@ -329,7 +339,7 @@ export function App(): React.JSX.Element {
         setAgentBusy((b) => ({ running: false, queued: b.queued }))
         // Toast the outcome ONLY when the dock is hidden — otherwise the dock shows it.
         if (!showAgentRef.current && ev.type === 'done') {
-          setEditMsg({ type: 'ok', text: `Agent finished: ${ev.summary.slice(0, 120)}` })
+          setEditMsg({ type: 'ok', text: sayFmt('shell.toast.agentFinished', { summary: ev.summary.slice(0, 120) }) })
         }
       }
     })
@@ -526,8 +536,8 @@ export function App(): React.JSX.Element {
   const exportCompliance = useCallback(async () => {
     if (!project) return
     const res = await window.studio.complianceExport(project.path)
-    if (res.ok && res.path) setEditMsg({ type: 'ok', text: `Compliance report saved to ${res.path}.` })
-    else if (!res.canceled) setEditMsg({ type: 'err', text: res.error ?? 'Could not export the report.' })
+    if (res.ok && res.path) setEditMsg({ type: 'ok', text: sayFmt('shell.toast.complianceSaved', { path: translator().ltr(res.path) }) })
+    else if (!res.canceled) setEditMsg({ type: 'err', text: res.error ?? sayNow('shell.toast.complianceFailed') })
   }, [project])
   const [ledger, setLedger] = useState<import('../../shared/types').LedgerEntry[]>([])
   const loadLedger = useCallback(async () => {
@@ -570,7 +580,7 @@ export function App(): React.JSX.Element {
     if (!project) return
     await window.studio.saveArchBaseline(project.path)
     await loadDrift()
-    setEditMsg({ type: 'ok', text: 'Architecture baseline set — future drift is measured from here.' })
+    setEditMsg({ type: 'ok', text: sayNow('shell.toast.baselineSet') })
   }, [project, loadDrift])
   /* --- Insight: what the HOST still owns ------------------------------------------------------
      Everything Insight loads moved into `components/insight/use-insight-data.ts` — nine loaders and
@@ -587,10 +597,10 @@ export function App(): React.JSX.Element {
     const res = await window.studio.gitCommit(project.path, 'Backup via ATOMIC Studio')
     setBackupBusy(false)
     if (res.ok) {
-      setEditMsg({ type: 'ok', text: 'Backed up — your work is saved.' })
+      setEditMsg({ type: 'ok', text: sayNow('shell.toast.backedUp') })
       // The view reloads its own Overview off this token; the shell no longer holds the git state.
       setTreeRefresh((n) => n + 1)
-    } else setEditMsg({ type: 'err', text: res.error ?? 'Backup failed.' })
+    } else setEditMsg({ type: 'err', text: res.error ?? sayNow('shell.toast.backupFailed') })
   }, [project])
   // Get This File Back: read-only Compare vs last backup, then an inline-confirmed, undoable Restore.
   const [restoreDiff, setRestoreDiff] = useState<{ file: string; inBackup: boolean; lines: import('../../shared/types').DiffLine[] } | null>(null)
@@ -610,13 +620,13 @@ export function App(): React.JSX.Element {
     const res = await window.studio.explainProject(project.path, providerId, model.trim() || undefined)
     setInsightBusy(false)
     if (res.ok && res.text) setExplainText(res.text)
-    else setEditMsg({ type: 'err', text: res.error ?? 'Could not explain the project.' })
+    else setEditMsg({ type: 'err', text: res.error ?? sayNow('shell.toast.explainFailed') })
   }, [project, providerId, model])
 
   // "Fix with AI": open the agent dock and seed a targeted instruction — the user still hits Send.
   const [agentSeed, setAgentSeed] = useState<{ text: string; nonce: number } | null>(null)
   // Fix-Verify: snapshot the before-count on Fix-with-AI, then re-check ONLY that kind after Apply.
-  const [pendingVerify, setPendingVerify] = useState<{ kind: ActionKind; before: number } | null>(null)
+  const [pendingVerify, setPendingVerify] = useState<{ kind: ActionKind; before: number; licenseItem?: boolean } | null>(null)
   const [verifyResult, setVerifyResult] = useState<FixVerification | null>(null)
   /* The signals arrive WITH the item. They used to be five pieces of shell state; Insight owns its
      own data now, so it hands over the exact snapshot the instruction and the before-count were
@@ -624,8 +634,8 @@ export function App(): React.JSX.Element {
   const onFixWithAi = useCallback(
     (item: import('../../shared/actionplan').ActionItem, signals: import('../../shared/actionplan').ActionSignals) => {
       setShowAgent(true)
-      setAgentSeed({ text: fixInstruction(item, signals), nonce: Date.now() })
-      setPendingVerify({ kind: item.kind, before: kindProblemCount(item.kind, signals) })
+      setAgentSeed({ text: fixInstruction(item, signals, translator()), nonce: Date.now() })
+      setPendingVerify({ kind: item.kind, before: kindProblemCount(item.kind, signals, item), licenseItem: isLicenseItem(item) })
       setVerifyResult(null)
     },
     []
@@ -640,7 +650,7 @@ export function App(): React.JSX.Element {
        each report; Insight owns those now and marks its own results stale off the change token, so
        writing them from here would be a second source of truth for the same numbers. */
     if (kind === 'security') {
-      after = (await window.studio.securityScan(project.path)).findings.length
+      after = (await window.studio.securityScan(project.path)).findings.filter((f) => f.severity !== 'low').length
     } else if (kind === 'design') {
       const r = await window.studio.designReview(project.path)
       after = r.hardcodedColors + r.nearDuplicates.length
@@ -652,9 +662,9 @@ export function App(): React.JSX.Element {
       const r = await window.studio.archDrift(project.path)
       after = r.hasBaseline ? r.modules.removed.length + r.edges.removed.length + r.externalDeps.removed.length : before
     } else if (kind === 'deps') {
-      after = (await window.studio.dependencyAudit(project.path)).findings.length // ALL dep findings — matches kindProblemCount('deps')
+      after = depsProblemCount(await window.studio.dependencyAudit(project.path), pendingVerify.licenseItem) // the SAME helper kindProblemCount('deps') uses — license notes only count for the license item
     }
-    setVerifyResult(verifyFix(kind, before, after, partial))
+    setVerifyResult(verifyFix(kind, before, after, partial, translator()))
     setPendingVerify(null) // one verdict per fix — a later unrelated apply must not re-trigger it
   }, [pendingVerify, project])
   useEffect(() => {
@@ -667,16 +677,16 @@ export function App(): React.JSX.Element {
     if (!project) return
     const src = activeTab !== PREVIEW_TAB && !activeTab.startsWith(SSH_PREFIX) ? activeTab : ''
     if (!/\.(jsx?|tsx?|mjs|cjs)$/i.test(src)) {
-      setGenTestMsg('Open a source file (e.g. src/App.tsx) in the editor first, then click Generate tests.')
+      setGenTestMsg(sayFmt('shell.toast.testNeedsFile', { example: translator().ltr('src/App.tsx') }))
       return
     }
     const res = await window.studio.generateTests(project.path, src)
     if (res.ok && res.path) {
-      setGenTestMsg(`Created ${res.path} — open it and fill in the TODOs (Undo removes it).`)
+      setGenTestMsg(sayFmt('shell.toast.testCreated', { path: translator().ltr(res.path) }))
       setTreeRefresh((n) => n + 1)
       void window.studio.getUndoState().then(setUndoState) // enable the top-bar Undo
     } else {
-      setGenTestMsg(res.error ?? 'Could not generate a test.')
+      setGenTestMsg(res.error ? speak(translator(), res.said, res.error) : sayNow('shell.toast.testFailed'))
     }
   }, [project, activeTab])
 
@@ -768,9 +778,10 @@ export function App(): React.JSX.Element {
       hasProject: !!project,
       previewRunning: serverBusy,
       panelOpen: !!panelTab,
-      agentOpen: showAgent
+      agentOpen: showAgent,
+      locale: speaker.locale
     })
-  }, [project, serverBusy, panelTab, showAgent])
+  }, [project, serverBusy, panelTab, showAgent, speaker.locale])
 
   useEffect(() => {
     const offState = window.studio.onDevServerState(setServer)
@@ -832,10 +843,10 @@ export function App(): React.JSX.Element {
       if (!res.ok) {
         const why =
           res.error === 'binary'
-            ? 'This is an image or binary file — open it in the preview instead.'
+            ? sayNow('shell.toast.binary')
             : res.error === 'too-large'
-              ? 'This file is too large to open in the editor.'
-              : res.error ?? 'Could not open file.'
+              ? sayNow('shell.toast.tooLarge')
+              : res.error ?? sayNow('shell.toast.openFailed')
         setEditMsg({ type: 'err', text: why })
         return
       }
@@ -872,7 +883,7 @@ export function App(): React.JSX.Element {
         dirtyPaths: tabs.filter((t) => t.dirty).map((t) => t.path),
         targetPath: path,
         isRemote: path.startsWith(SSH_PREFIX)
-      })
+      }, translator())
       if (!guard.block) {
         dropTab(path)
         return
@@ -910,9 +921,9 @@ export function App(): React.JSX.Element {
         const res = await window.studio.remoteWrite(path.slice(SSH_PREFIX.length), tab.content)
         if (res.ok) {
           setTabs((prev) => prev.map((t) => (t.path === path ? { ...t, dirty: false } : t)))
-          setEditMsg({ type: 'ok', text: `Saved to the company server.` })
+          setEditMsg({ type: 'ok', text: sayNow('shell.toast.savedRemote') })
         } else {
-          setEditMsg({ type: 'err', text: res.error ?? 'Server save failed.' })
+          setEditMsg({ type: 'err', text: speak(translator(), res.said, res.error ?? sayNow('shell.toast.saveRemoteFailed')) })
         }
         return res.ok
       }
@@ -921,12 +932,12 @@ export function App(): React.JSX.Element {
       if (res.ok) {
         setTabs((prev) => prev.map((t) => (t.path === path ? { ...t, dirty: false } : t)))
         setUndoState(await window.studio.getUndoState())
-        setEditMsg({ type: 'ok', text: `Saved ${path}. The preview updates live.` })
+        setEditMsg({ type: 'ok', text: sayFmt('shell.toast.saved', { path: translator().ltr(path) }) })
         // Keep the Insight tab (Tech-Debt Radar + Live Architecture Map) honest:
         // a save changes symbols/imports, so re-read the index-derived views.
         setTreeRefresh((n) => n + 1)
       } else {
-        setEditMsg({ type: 'err', text: res.error ?? 'Save failed.' })
+        setEditMsg({ type: 'err', text: res.error ?? sayNow('shell.toast.saveFailed') })
       }
       return res.ok
     },
@@ -949,7 +960,7 @@ export function App(): React.JSX.Element {
         reason: actor === 'ai' ? 'ai-changed-file' : 'disk-changed-file',
         dirtyPaths: tabsRef.current.filter((t) => t.dirty).map((t) => t.path),
         targetPath: relPath
-      })
+      }, translator())
       const load = async (): Promise<void> => {
         const res = await window.studio.readFile(project.path, relPath)
         if (res.ok) {
@@ -980,11 +991,11 @@ export function App(): React.JSX.Element {
       const res = await window.studio.gitRestoreFile(project.path, file)
       setRestoreArmed(false)
       if (res.ok) {
-        setEditMsg({ type: 'ok', text: `Restored ${file} to its last backup — use Undo to reverse it.` })
+        setEditMsg({ type: 'ok', text: sayFmt('shell.toast.restored', { path: translator().ltr(file) }) })
         setRestoreDiff(null)
         void refreshOpenFile(file, 'disk')
         setTreeRefresh((n) => n + 1)
-      } else setEditMsg({ type: 'err', text: res.error ?? 'Restore failed.' })
+      } else setEditMsg({ type: 'err', text: res.error ?? sayNow('shell.toast.restoreFailed') })
     },
     [project, refreshOpenFile]
   )
@@ -1035,7 +1046,7 @@ export function App(): React.JSX.Element {
   const guardProjectSwitch = useCallback(
     (proceed: () => void) => {
       const dirtyPaths = tabsRef.current.filter((t) => t.dirty).map((t) => t.path)
-      const guard = unsavedGuard({ reason: 'switch-project', dirtyPaths })
+      const guard = unsavedGuard({ reason: 'switch-project', dirtyPaths }, translator())
       if (!guard.block) {
         proceed()
         return
@@ -1051,7 +1062,7 @@ export function App(): React.JSX.Element {
             // EVERY file must be safely saved before we wipe the tab list — one failure and we stay put.
             void Promise.all(latest.map((p) => saveTabRef.current?.(p))).then((results) => {
               if (results.every(Boolean)) proceed()
-              else setEditMsg({ type: 'err', text: 'Some files could not be saved, so the project was not switched. Your work is still open.' })
+              else setEditMsg({ type: 'err', text: sayNow('shell.toast.switchBlocked') })
             })
           } else proceed()
         }
@@ -1150,7 +1161,7 @@ export function App(): React.JSX.Element {
     })
     setEditing(false)
     if (res.ok) {
-      setEditMsg({ type: 'ok', text: `Applied to ${res.file}. The preview updates live.` })
+      setEditMsg({ type: 'ok', text: sayFmt('shell.toast.applied', { path: translator().ltr(res.file ?? selection.file) }) })
       setInstruction('')
       setLastEditedFile(res.file ?? selection.file)
       setLastError(null)
@@ -1158,7 +1169,7 @@ export function App(): React.JSX.Element {
       autoFixArmRef.current = Date.now() + 9000
       void refreshOpenFile(res.file ?? selection.file)
     } else {
-      setEditMsg({ type: 'err', text: res.error ?? 'Edit failed.' })
+      setEditMsg({ type: 'err', text: res.error ?? sayNow('shell.toast.editFailed') })
       if ((res.error ?? '').includes('API key')) setShowSettings(true)
     }
     setUndoState(await window.studio.getUndoState())
@@ -1168,7 +1179,7 @@ export function App(): React.JSX.Element {
     if (!project || !selection || !instruction.trim()) return
     setGoalRunning(true)
     setGoalSteps([])
-    setEditMsg({ type: 'ok', text: 'Running 2-model goal (draft → finalize)…' })
+    setEditMsg({ type: 'ok', text: sayNow('shell.toast.goalRunning') })
     const res = await window.studio.runEditGoal({
       projectPath: project.path,
       file: selection.file,
@@ -1178,14 +1189,14 @@ export function App(): React.JSX.Element {
     setGoalRunning(false)
     setGoalSteps(res.steps.map((s) => ({ id: s.id, provider: s.provider, ok: s.ok })))
     if (res.ok) {
-      setEditMsg({ type: 'ok', text: `Goal applied to ${res.file} using ${res.steps.length} models.` })
+      setEditMsg({ type: 'ok', text: sayFmt('shell.toast.goalApplied', { path: translator().ltr(res.file ?? selection.file), n: res.steps.length }) })
       setInstruction('')
       setLastEditedFile(res.file ?? selection.file)
       handledErrRef.current = ''
       autoFixArmRef.current = Date.now() + 9000
       void refreshOpenFile(res.file ?? selection.file)
     } else {
-      setEditMsg({ type: 'err', text: res.error ?? 'Goal failed.' })
+      setEditMsg({ type: 'err', text: res.error ?? sayNow('shell.toast.goalFailed') })
       if ((res.error ?? '').includes('API key')) setShowSettings(true)
     }
     setUndoState(await window.studio.getUndoState())
@@ -1195,7 +1206,7 @@ export function App(): React.JSX.Element {
     async (errorText: string, file: string) => {
       if (!project) return
       setAutoFixing(true)
-      setEditMsg({ type: 'ok', text: 'Error detected — auto-fixing…' })
+      setEditMsg({ type: 'ok', text: sayNow('shell.toast.fixing') })
       const res = await window.studio.autoFix({
         projectPath: project.path,
         file,
@@ -1206,10 +1217,10 @@ export function App(): React.JSX.Element {
       setAutoFixing(false)
       if (res.ok) {
         setLastError(null)
-        setEditMsg({ type: 'ok', text: `Auto-fixed ${res.file}. If it still looks off, press Undo.` })
+        setEditMsg({ type: 'ok', text: sayFmt('shell.toast.fixed', { path: translator().ltr(res.file ?? file) }) })
         void refreshOpenFile(res.file ?? file)
       } else {
-        setEditMsg({ type: 'err', text: `Auto-fix failed: ${res.error ?? ''} — you can Undo.` })
+        setEditMsg({ type: 'err', text: sayFmt('shell.toast.fixFailed', { error: translator().ltr(res.error ?? '') }) })
       }
       setUndoState(await window.studio.getUndoState())
     },
@@ -1253,7 +1264,7 @@ export function App(): React.JSX.Element {
   const undo = useCallback(async () => {
     const res = await window.studio.undoEdit()
     setUndoState(await window.studio.getUndoState())
-    setEditMsg({ type: 'ok', text: 'Reverted the last change.' })
+    setEditMsg({ type: 'ok', text: sayNow('toasts.reverted') })
     // undoEdit returns an ABSOLUTE path; the tab list is keyed on project-relative paths.
     const rel = res.file && project && res.file.startsWith(project.path) ? res.file.slice(project.path.length + 1) : res.file
     void refreshOpenFile(rel, 'disk')
@@ -1279,7 +1290,7 @@ export function App(): React.JSX.Element {
     })
     setInlineBusy(false)
     if (!res.ok || res.replacement === undefined) {
-      setEditMsg({ type: 'err', text: res.error ?? 'Inline edit failed.' })
+      setEditMsg({ type: 'err', text: res.error ?? sayNow('shell.toast.inlineFailed') })
       if ((res.error ?? '').includes('API key')) setShowSettings(true)
       return
     }
@@ -1288,7 +1299,7 @@ export function App(): React.JSX.Element {
     changeTab(inlineSel.path, lines.join('\n'))
     setInlineSel(null)
     setInlineInstruction('')
-    setEditMsg({ type: 'ok', text: `Rewrote the selection — review it, then ${key('S')} to keep (or close without saving to drop).` })
+    setEditMsg({ type: 'ok', text: sayFmt('shell.toast.inlineDone', { keys: key('S') }) })
   }, [project, inlineSel, inlineInstruction, tabs, providerId, model, changeTab])
 
   /** Open a company-server file as an ssh:// editor tab (content stays remote). */
@@ -1301,7 +1312,7 @@ export function App(): React.JSX.Element {
       }
       const res = await window.studio.remoteRead(absPath)
       if (!res.ok) {
-        setEditMsg({ type: 'err', text: res.error ?? 'Could not open the server file.' })
+        setEditMsg({ type: 'err', text: speak(translator(), res.said, res.error ?? sayNow('shell.toast.remoteOpenFailed')) })
         return
       }
       setTabs((prev) => [...prev, { path: tabPath, content: res.content ?? '', dirty: false }])
@@ -1321,7 +1332,7 @@ export function App(): React.JSX.Element {
       ) {
         e.preventDefault()
         void window.studio.auditEvent('copy-blocked', activeTab.slice(SSH_PREFIX.length))
-        setEditMsg({ type: 'err', text: 'Copying server code out of Studio is disabled by your company policy. This attempt was logged.' })
+        setEditMsg({ type: 'err', text: sayNow('shell.toast.copyBlocked') })
       }
     }
     document.addEventListener('copy', onCopy, true)
@@ -1337,11 +1348,11 @@ export function App(): React.JSX.Element {
     const parent = await window.studio.pickFolder()
     if (!parent) return
     setNpBusy(true)
-    setEditMsg({ type: 'ok', text: 'Creating your project…' })
+    setEditMsg({ type: 'ok', text: sayNow('shell.toast.creatingProject') })
     const res = await window.studio.createProject(parent, npName.trim() || 'my-app', npTemplate)
     setNpBusy(false)
     if (!res.ok && !res.path) {
-      setEditMsg({ type: 'err', text: res.error ?? 'Could not create the project.' })
+      setEditMsg({ type: 'err', text: res.error ?? sayNow('shell.toast.createProjectFailed') })
       return
     }
     if (!res.ok && res.path) setEditMsg({ type: 'err', text: res.error ?? '' })
@@ -1367,7 +1378,7 @@ export function App(): React.JSX.Element {
       if (!clean) return false
       const res = kind === 'file' ? await window.studio.createFile(project.path, clean) : await window.studio.createDir(project.path, clean)
       if (!res.ok) {
-        setEditMsg({ type: 'err', text: res.error ?? 'Could not create it.' })
+        setEditMsg({ type: 'err', text: res.error ?? sayNow('shell.toast.createFailed') })
         return false
       }
       setTreeRefresh((n) => n + 1)
@@ -1387,14 +1398,14 @@ export function App(): React.JSX.Element {
       if (!project) return false
       const leaf = nextName.trim()
       if (!leaf || leaf.includes('/') || leaf.includes('\\') || leaf === '.' || leaf === '..') {
-        setEditMsg({ type: 'err', text: 'A name cannot contain a slash.' })
+        setEditMsg({ type: 'err', text: sayNow('shell.toast.slash') })
         return false
       }
       const cut = rel.lastIndexOf('/')
       const next = cut < 0 ? leaf : `${rel.slice(0, cut)}/${leaf}`
       const res = await window.studio.renamePath(project.path, rel, next)
       if (!res.ok) {
-        setEditMsg({ type: 'err', text: res.error ?? 'Could not rename it.' })
+        setEditMsg({ type: 'err', text: res.error ?? sayNow('shell.toast.renameFailed') })
         return false
       }
       setTreeRefresh((n) => n + 1)
@@ -1425,7 +1436,7 @@ export function App(): React.JSX.Element {
       if (!res.ok) {
         // Trash unavailable (network share / odd volume). NEVER fall through to a permanent delete —
         // say so and let the user decide again.
-        setEditMsg({ type: 'err', text: `${res.error ?? 'Delete failed.'} Nothing was deleted.` })
+        setEditMsg({ type: 'err', text: sayFmt('shell.toast.nothingDeleted', { reason: res.error ?? sayNow('shell.toast.deleteFailed') }) })
         return
       }
       // Close the deleted file's tab AND any tab inside a deleted folder — leaving them open would point
@@ -1436,17 +1447,18 @@ export function App(): React.JSX.Element {
       void window.studio.getUndoState().then(setUndoState).catch(() => {})
       if (!res.trashed) {
         // ok but nothing moved — the path was already gone. Claiming a bin copy exists would be false.
-        setEditMsg({ type: 'ok', text: `${relPath} was already gone — nothing was deleted.` })
+        setEditMsg({ type: 'ok', text: sayFmt('shell.toast.alreadyGone', { path: translator().ltr(relPath) }) })
         return
       }
-      const bin = deleteFacts?.trashName || 'Trash'
+      const say = translator()
+      const vars = { path: say.ltr(relPath), bin: say.t(`shell.del.bin.${deleteFacts?.trashName || 'Trash'}`) }
       setEditMsg({
         type: 'ok',
         text: res.restoredFiles
-          ? `Moved ${relPath} to the ${bin} — Undo puts all ${res.restoredFiles} files back.`
+          ? say.tn('shell.toast.trashedFolder', res.restoredFiles, vars)
           : restorable
-            ? `Moved ${relPath} to the ${bin} — Undo brings it back.`
-            : `Moved ${relPath} to the ${bin} — restore it from there.`
+            ? say.tf('shell.toast.trashedUndo', vars)
+            : say.tf('shell.toast.trashed', vars)
       })
     },
     [project, deleteFacts]
@@ -1508,7 +1520,7 @@ export function App(): React.JSX.Element {
             // Learned from reality (a volume where trashItem already failed), never assumed.
             trashAvailable: p.trashAvailable,
             trashName: p.trashName
-          })
+          }, translator())
         )
         return
       }
@@ -1522,7 +1534,7 @@ export function App(): React.JSX.Element {
         // second click queue a duplicate trash, and made "Keep it" look like it had cancelled.
         setArmedTreeDelete(null)
         setDeletePreview(null)
-        const guard = unsavedGuard({ reason: 'delete-path', dirtyPaths: doomed, targetPath: relPath })
+        const guard = unsavedGuard({ reason: 'delete-path', dirtyPaths: doomed, targetPath: relPath }, translator())
         setPendingUnsaved({
           guard,
           act: (c) => {
@@ -1530,7 +1542,7 @@ export function App(): React.JSX.Element {
             if (c === 'save') {
               void Promise.all(doomed.map((p2) => saveTabRef.current?.(p2))).then((results) => {
                 if (results.every(Boolean)) void performTrash(relPath)
-                else setEditMsg({ type: 'err', text: 'Some files could not be saved, so nothing was deleted.' })
+                else setEditMsg({ type: 'err', text: sayNow('shell.toast.deleteBlocked') })
               })
             } else void performTrash(relPath) // Discard: the typing is knowingly abandoned
           }
@@ -1721,8 +1733,9 @@ export function App(): React.JSX.Element {
       })
       if (next === mode) return
       setModeState(next)
-      const carry = next === 'builder' ? unsavedCarryOverNote(tabsRef.current.filter((t) => t.dirty).length) : ''
-      setEditMsg({ type: 'ok', text: [modeSwitchNote(next), carry].filter(Boolean).join(' ') })
+      const dirtyCount = tabsRef.current.filter((t) => t.dirty).length
+      const carry = next === 'builder' && dirtyCount > 0 ? sayCount('toasts.unsavedCarryOver', dirtyCount) : ''
+      setEditMsg({ type: 'ok', text: [sayNow(next === 'builder' ? 'toasts.modeBuilder' : 'toasts.modeDeveloper'), carry].filter(Boolean).join(' ') })
     },
     [mode]
   )
@@ -1746,39 +1759,40 @@ export function App(): React.JSX.Element {
   }, [mode, panelTab, activeTab, sidebarView, openPanel])
 
   /** ⌘⇧P command palette actions — every Studio surface, one list. */
+  const say = (key: string): { label: string; english: string } => ({ label: tr(`menu.command.${key}`), english: translator('en').t(`menu.command.${key}`) })
   const paletteActions: PaletteAction[] = [
-    { id: 'open', label: 'Open project…', run: () => void openProject() },
-    { id: 'new-project', label: 'New project…', run: () => setShowNewProject(true) },
-    { id: 'new-window', label: 'New window', hint: key('N'), run: () => void window.studio.newWindow() },
-    { id: 'explorer', label: sidebarView ? 'Hide the sidebar' : 'Show the sidebar', hint: key('B'), run: () => setSidebarView((v) => (v ? null : 'explorer')) },
+    { id: 'open', ...say('open'), run: () => void openProject() },
+    { id: 'new-project', ...say('newProject'), run: () => setShowNewProject(true) },
+    { id: 'new-window', ...say('newWindow'), hint: key('N'), run: () => void window.studio.newWindow() },
+    { id: 'explorer', ...say(sidebarView ? 'hideSidebar' : 'showSidebar'), hint: key('B'), run: () => setSidebarView((v) => (v ? null : 'explorer')) },
     ...(project
       ? [
           {
             id: 'run',
-            label: serverBusy ? 'Stop preview' : 'Run preview',
+            ...say(serverBusy ? 'stopPreview' : 'runPreview'),
             run: () => (serverBusy ? stop() : start())
           },
-          { id: 'new-file', label: 'New file…', run: () => { setSidebarView('explorer'); explorerRef.current?.startCreate('file') } },
-          { id: 'new-folder', label: 'New folder…', run: () => { setSidebarView('explorer'); explorerRef.current?.startCreate('dir') } },
-          { id: 'agent', label: showAgent ? 'Hide the Agent' : 'Show the Agent', run: () => setShowAgent((v) => !v) },
-          { id: 'p-insight', label: 'Insight: project overview, review, code map and memory', run: () => setInsightOpen(true) },
-          { id: 'focus-mode', label: focusMode ? 'Exit Focus Mode' : 'Enter Focus Mode', hint: key('F', { shift: true }), run: toggleFocusMode },
-          { id: 'undo', label: 'Undo last change', run: () => void undo() }
+          { id: 'new-file', ...say('newFile'), run: () => { setSidebarView('explorer'); explorerRef.current?.startCreate('file') } },
+          { id: 'new-folder', ...say('newFolder'), run: () => { setSidebarView('explorer'); explorerRef.current?.startCreate('dir') } },
+          { id: 'agent', ...say(showAgent ? 'hideAgent' : 'showAgent'), run: () => setShowAgent((v) => !v) },
+          { id: 'p-insight', ...say('insight'), run: () => setInsightOpen(true) },
+          { id: 'focus-mode', ...say(focusMode ? 'exitFocus' : 'enterFocus'), hint: key('F', { shift: true }), run: toggleFocusMode },
+          { id: 'undo', ...say('undo'), run: () => void undo() }
         ]
       : []),
-    { id: 'p-activity', label: 'Panel: Activity', run: () => openPanel('activity') },
-    { id: 'p-changes', label: 'Panel: Changes', run: () => openPanel('changes') },
-    { id: 'v-scm', label: 'View: Source Control', hint: key('G', { shift: true }), run: () => setSidebarView((v) => (v === 'scm' ? null : 'scm')) },
-    { id: 'p-ws', label: 'Panel: Workspaces', run: () => openPanel('company') },
-    { id: 'p-term', label: 'Panel: Terminal', run: () => openPanel('terminal') },
+    { id: 'p-activity', ...say('activity'), run: () => openPanel('activity') },
+    { id: 'p-changes', ...say('changes'), run: () => openPanel('changes') },
+    { id: 'v-scm', ...say('scm'), hint: key('G', { shift: true }), run: () => setSidebarView((v) => (v === 'scm' ? null : 'scm')) },
+    { id: 'p-ws', ...say('workspaces'), run: () => openPanel('company') },
+    { id: 'p-term', ...say('terminal'), run: () => openPanel('terminal') },
     {
       id: 'mode',
-      label: mode === 'builder' ? 'Switch to Developer mode' : 'Switch to Builder mode',
+      ...say(mode === 'builder' ? 'toDeveloper' : 'toBuilder'),
       run: () => switchMode(mode === 'builder' ? 'developer' : 'builder')
     },
-    { id: 'media', label: 'Create images & video', run: () => setSidebarView('media') },
-    { id: 'theme', label: 'Preferences: Colour Theme', hint: `${key('K')} ${key('T')}`, run: () => setShowThemePicker(true) },
-    { id: 'settings', label: 'Settings', run: () => setShowSettings(true) }
+    { id: 'media', ...say('media'), run: () => setSidebarView('media') },
+    { id: 'theme', ...say('theme'), hint: `${key('K')} ${key('T')}`, run: () => setShowThemePicker(true) },
+    { id: 'settings', ...say('settings'), run: () => setShowSettings(true) }
   ].filter((a) => commandAllowed(mode, PALETTE_COMMAND[a.id] ?? a.id))
 
   /**
@@ -1910,7 +1924,7 @@ export function App(): React.JSX.Element {
     if (!keyInput.trim()) return
     const res = await window.studio.setApiKey(providerId, keyInput.trim())
     if (!res?.ok) {
-      setEditMsg({ type: 'err', text: res?.error ?? 'Studio could not save that key.' })
+      setEditMsg({ type: 'err', text: res?.error ? speak(translator(), res.said, res.error) : sayNow('shell.toast.keyFailed') })
       return
     }
     setHasKey(true)
@@ -1928,8 +1942,8 @@ export function App(): React.JSX.Element {
       type="button"
       className="left-collapse-btn"
       onClick={() => setSidebarView(null)}
-      title={`Hide sidebar (${key('B')})`}
-      aria-label="Hide sidebar"
+      title={trf('shell.sidebar.hideTitle', { keys: key('B') })}
+      aria-label={tr('shell.sidebar.hide')}
     >
       <Icon name="chevron-left" size={15} />
     </button>
@@ -1943,9 +1957,9 @@ export function App(): React.JSX.Element {
     panelTab === 'activity'
       ? server.error ?? ''
       : panelTab === 'company' && remoteState.connected && remoteState.cfg
-        ? `${remoteState.cfg.user}@${remoteState.cfg.host} · code never leaves the server`
+        ? trf('shell.panel.serverContext', { who: speaker.ltr(`${remoteState.cfg.user}@${remoteState.cfg.host}`) })
         : panelTab === 'terminal' && project
-          ? `runs in ${project.name}`
+          ? trf('shell.panel.terminalContext', { name: speaker.ltr(project.name) })
           : ''
 
   /* "click for details" is only true while the details are somewhere else. With the Activity tab
@@ -1956,14 +1970,14 @@ export function App(): React.JSX.Element {
 
   const statusPreviewText =
     server.status === 'running'
-      ? `Preview: Running · ${server.url?.replace(/^https?:\/\//, '').replace(/\/$/, '') ?? ''}`
+      ? trf('statusBar.preview.running', { url: server.url?.replace(/^https?:\/\//, '').replace(/\/$/, '') ?? '' })
       : server.status === 'starting'
-        ? 'Preview: Starting…'
+        ? tr('statusBar.preview.starting')
         : server.status === 'error'
           ? previewDetailsElsewhere
-            ? 'Preview: Error — click for details'
-            : 'Preview: Error'
-          : 'Preview: Stopped'
+            ? tr('statusBar.preview.errorDetails')
+            : tr('statusBar.preview.error')
+          : tr('statusBar.preview.stopped')
 
   return (
     <div className="app">
@@ -1983,7 +1997,7 @@ export function App(): React.JSX.Element {
                 type="button"
                 className="command-center"
                 onClick={() => setShowQuickOpen(true)}
-                title={`Search this project (${key('P')})`}
+                title={trf('shell.topBar.searchProject', { keys: key('P') })}
               >
                 <Icon name="search" size={12} />
                 <span className="command-center-name">{project.name}</span>
@@ -1997,23 +2011,24 @@ export function App(): React.JSX.Element {
             )
           ) : (
             <span className="command-center command-center-static">
-              <span className="command-center-name muted">No project open</span>
+              <span className="command-center-name muted" dir={sayDir}>{tr('topBar.noProject')}</span>
             </span>
           )}
         </div>
 
         <div className="topbar-actions">
           <div className="btn-group">
-            <button className="btn" onClick={openProject}>
-              Open project…
+            <button className="btn" dir={sayDir} onClick={openProject}>
+              {tr('topBar.openProject')}
             </button>
             {project && (
               <button
                 className={`btn ${serverBusy ? 'btn-danger-ghost' : 'btn-primary'}`}
+                dir={sayDir}
                 onClick={serverBusy ? stop : start}
-                title={serverBusy ? 'Stop the live preview' : 'Start the live preview'}
+                title={serverBusy ? tr('topBar.stopPreviewTitle') : tr('topBar.startPreviewTitle')}
               >
-                {server.status === 'starting' || serverBusy ? surface.labels.stopPreview : surface.labels.runPreview}
+                {server.status === 'starting' || serverBusy ? tr(`topBar.labels.${surface.mode}.stopPreview`) : tr(`topBar.labels.${surface.mode}.runPreview`)}
               </button>
             )}
           </div>
@@ -2021,8 +2036,8 @@ export function App(): React.JSX.Element {
             <>
               <span className="topbar-sep" />
               <div className="btn-group">
-                <button className="btn" onClick={undo} disabled={!undoState.canUndo} title={undoState.label ?? 'Nothing to undo yet'}>
-                  {surface.labels.undo}
+                <button className="btn" dir={sayDir} onClick={undo} disabled={!undoState.canUndo} title={undoState.label ? undoLabel(undoState.label, speaker) : tr('topBar.nothingToUndo')}>
+                  {tr(`topBar.labels.${surface.mode}.undo`)}
                 </button>
               </div>
             </>
@@ -2037,8 +2052,8 @@ export function App(): React.JSX.Element {
             <button
               className={`btn layout-toggle ${sidebarView ? 'toggled' : ''}`}
               onClick={() => setSidebarView(sidebarView ? null : 'explorer')}
-              title={`${sidebarView ? 'Hide' : 'Show'} the sidebar (${key('B')})`}
-              aria-label={`${sidebarView ? 'Hide' : 'Show'} the sidebar`}
+              title={trf('topBar.withShortcut', { label: sidebarView ? tr('topBar.hideSidebar') : tr('topBar.showSidebar'), keys: key('B') })}
+              aria-label={sidebarView ? tr('topBar.hideSidebar') : tr('topBar.showSidebar')}
               aria-pressed={!!sidebarView}
             >
               <Icon name="layout-sidebar" size={15} />
@@ -2046,8 +2061,8 @@ export function App(): React.JSX.Element {
             <button
               className={`btn layout-toggle ${panelTab ? 'toggled' : ''}`}
               onClick={() => openPanel(panelTab ? null : lastUsableTab())}
-              title={surface.mode === 'builder' ? 'Health and history for this project' : `${surface.labels.tools} — Activity, Changes, GitHub, Company server, Terminal`}
-              aria-label={`${panelTab ? 'Hide' : 'Show'} ${surface.labels.tools}`}
+              title={surface.mode === 'builder' ? tr('topBar.builderToolsTitle') : tr('shell.topBar.toolsTitle')}
+              aria-label={trf(panelTab ? 'topBar.hideNamed' : 'topBar.showNamed', { name: tr(`topBar.labels.${surface.mode}.tools`) })}
               aria-pressed={!!panelTab}
             >
               <Icon name="layout-panel" size={15} />
@@ -2056,8 +2071,8 @@ export function App(): React.JSX.Element {
               <button
                 className={`btn layout-toggle ${showAgent ? 'toggled' : ''}`}
                 onClick={() => setShowAgent((v) => !v)}
-                title="AI agent: multi-file changes with diff approval"
-                aria-label={`${showAgent ? 'Hide' : 'Show'} the Agent`}
+                title={tr('shell.topBar.agentTitle')}
+                aria-label={tr(showAgent ? 'shell.topBar.hideAgent' : 'shell.topBar.showAgent')}
                 aria-pressed={showAgent}
               >
                 <Icon name="layout-dock" size={15} />
@@ -2066,8 +2081,8 @@ export function App(): React.JSX.Element {
             <button
               className="btn layout-toggle"
               onClick={() => setShowSettings((v) => !v)}
-              title="Settings"
-              aria-label="Settings"
+              title={tr('topBar.settings')}
+              aria-label={tr('topBar.settings')}
             >
               <Icon name="settings" size={15} />
             </button>
@@ -2096,7 +2111,7 @@ export function App(): React.JSX.Element {
                     collapsible section underneath carrying its own new-file/new-folder actions —
                     not two rows of chrome above a tree. */}
                 <div className="left-header">
-                  <span className="left-title">{surface.labels.files}</span>
+                  <span className="left-title" dir={sayDir}>{tr(`shell.files.${surface.mode}`)}</span>
                   {collapseLeftBtn}
                 </div>
 
@@ -2113,37 +2128,37 @@ export function App(): React.JSX.Element {
                         <>
                           <button
                             className="sb-action"
-                            title="New File…"
-                            aria-label="New File"
+                            title={tr('shell.sidebar.newFileTitle')}
+                            aria-label={tr('shell.sidebar.newFile')}
                             onClick={() => explorerRef.current?.startCreate('file')}
                           >
                             <Icon name="file-plus" size={14} />
                           </button>
                           <button
                             className="sb-action"
-                            title="New Folder…"
-                            aria-label="New Folder"
+                            title={tr('shell.sidebar.newFolderTitle')}
+                            aria-label={tr('shell.sidebar.newFolder')}
                             onClick={() => explorerRef.current?.startCreate('dir')}
                           >
                             <Icon name="folder-plus" size={14} />
                           </button>
                           <button
                             className="sb-action"
-                            title="Refresh Explorer"
-                            aria-label="Refresh Explorer"
+                            title={tr('shell.sidebar.refresh')}
+                            aria-label={tr('shell.sidebar.refresh')}
                             onClick={() => explorerRef.current?.refresh()}
                           >
                             <Icon name="refresh" size={14} />
                           </button>
                           <button
                             className="sb-action"
-                            title="Collapse Folders in Explorer"
-                            aria-label="Collapse Folders in Explorer"
+                            title={tr('shell.sidebar.collapse')}
+                            aria-label={tr('shell.sidebar.collapse')}
                             onClick={() => explorerRef.current?.collapseAll()}
                           >
                             <Icon name="layers" size={14} />
                           </button>
-                          <span className="left-fw" title={`Detected framework: ${project.framework}`}>
+                          <span className="left-fw" title={trf('shell.sidebar.framework', { name: speaker.ltr(project.framework) })}>
                             {project.framework}
                           </span>
                         </>
@@ -2169,26 +2184,26 @@ export function App(): React.JSX.Element {
                     /* Builder Mode: no file tree. The sidebar still has to do the one job a
                        non-coder needs from it — open another project — so it keeps the same
                        Projects home the no-project state uses. */
-                    <div className="projects-home builder-home">
+                    <div className="projects-home builder-home" dir={sayDir}>
                       <div className="muted small">
-                        Ask the assistant on the right for any change you want. Your files are managed for you.
+                        {tr('shell.sidebar.builderHint')}
                       </div>
                       <button className="btn btn-block" onClick={openProject}>
-                        Open another project…
+                        {tr('shell.sidebar.openAnother')}
                       </button>
                       <button className="btn btn-block" onClick={() => setShowNewProject(true)}>
-                        New project…
+                        {tr('shell.sidebar.newProject')}
                       </button>
                     </div>
                   ) : (
-                    <div className="projects-home">
+                    <div className="projects-home" dir={sayDir}>
                       {/* The full launcher — Open/New/Recent — lives in the center WelcomeScreen now.
                           Duplicating it here read as two apps arguing about where to click, not one
                           intentional state (VS Code's own Explorer sidebar makes the same call: just
                           "no folder open" + one button when nothing's loaded). */}
-                      <p className="muted small">No project is open yet.</p>
+                      <p className="muted small">{tr('shell.sidebar.noProject')}</p>
                       <button className="btn btn-primary btn-block" onClick={openProject}>
-                        Open Project
+                        {tr('shell.sidebar.openProject')}
                       </button>
                     </div>
                   )}
@@ -2199,7 +2214,7 @@ export function App(): React.JSX.Element {
             {sidebarView === 'scm' && (
               <>
                 <div className="left-header">
-                  <span className="left-title">Source Control</span>
+                  <span className="left-title" dir={sayDir}>{tr('shell.sidebar.scm')}</span>
                   {collapseLeftBtn}
                 </div>
                 <div className="scm-host">
@@ -2227,7 +2242,7 @@ export function App(): React.JSX.Element {
             {sidebarView === 'extensions' && (
               <>
                 <div className="left-header">
-                  <span className="left-title">Extensions</span>
+                  <span className="left-title" dir={sayDir}>{tr('shell.sidebar.extensions')}</span>
                   {collapseLeftBtn}
                 </div>
                 <div className="explorer">
@@ -2249,7 +2264,7 @@ export function App(): React.JSX.Element {
             {sidebarView === 'media' && (
               <>
                 <div className="left-header">
-                  <span className="left-title">Create</span>
+                  <span className="left-title" dir={sayDir}>{tr('shell.sidebar.create')}</span>
                   {collapseLeftBtn}
                 </div>
                 <div className="explorer">
@@ -2260,8 +2275,8 @@ export function App(): React.JSX.Element {
                       onOpenSettings={() => openSettings('keys')}
                     />
                   ) : (
-                    <p className="muted small" style={{ padding: '12px' }}>
-                      Open a project first — generated images and video are saved inside it.
+                    <p className="muted small" style={{ padding: '12px' }} dir={sayDir}>
+                      {tr('shell.sidebar.createNeedsProject')}
                     </p>
                   )}
                 </div>
@@ -2271,7 +2286,7 @@ export function App(): React.JSX.Element {
             {sidebarView === 'account' && (
               <>
                 <div className="left-header">
-                  <span className="left-title">Account</span>
+                  <span className="left-title" dir={sayDir}>{tr('shell.sidebar.account')}</span>
                   {collapseLeftBtn}
                 </div>
                 <div className="explorer">
@@ -2293,7 +2308,7 @@ export function App(): React.JSX.Element {
             min={200}
             max={560}
             side="left"
-            label="Resize the sidebar"
+            label={tr('shell.sidebar.resize')}
             liveVar="--left-w"
           />
         )}
@@ -2308,8 +2323,8 @@ export function App(): React.JSX.Element {
             {/* Focus Mode hides every side surface — this is the one thing left on screen that says
                 how to get them back, since Escape only works if you already know it does. */}
             {focusMode && (
-              <button type="button" className="focus-exit-btn" onClick={toggleFocusMode} title={`Exit Focus Mode (Escape or ${key('F', { shift: true })})`}>
-                <Icon name="close" size={12} /> Exit Focus Mode
+              <button type="button" className="focus-exit-btn" onClick={toggleFocusMode} dir={sayDir} title={trf('shell.tabs.exitFocusTitle', { keys: key('F', { shift: true }) })}>
+                <Icon name="close" size={12} /> {tr('shell.tabs.exitFocus')}
               </button>
             )}
             {/* A real tab strip: one Tab stop, ←/→ between tabs, Enter/Space to switch, and the
@@ -2319,14 +2334,14 @@ export function App(): React.JSX.Element {
                 top of the workspace, it answers itself with either button, and it never comes back. */}
             {!modeChosen && (
               <div className="mode-invite">
-                <span className="mode-invite-text">
-                  <b>New here?</b> {describeMode('builder').tagline} You can switch back any time.
+                <span className="mode-invite-text" dir={sayDir}>
+                  <b>{tr('modeInvite.newHere')}</b> {tr('modeInvite.builderTagline')} {tr('modeInvite.switchBack')}
                 </span>
                 <button className="btn btn-sm btn-primary" onClick={() => switchMode('builder')}>
-                  Try Builder mode
+                  {tr('modeInvite.tryBuilder')}
                 </button>
                 <button className="btn btn-sm" onClick={() => switchMode('developer')}>
-                  Keep Developer mode
+                  {tr('modeInvite.keepDeveloper')}
                 </button>
               </div>
             )}
@@ -2349,7 +2364,7 @@ export function App(): React.JSX.Element {
               />
             ) : (
             <>
-            <div className="tabbar" role="tablist" aria-label="Open files">
+            <div className="tabbar" role="tablist" aria-label={tr('shell.tabs.openFiles')}>
               <div
                 className={`tab tab-preview ${activeTab === PREVIEW_TAB ? 'active' : ''}`}
                 onClick={() => setActiveTab(PREVIEW_TAB)}
@@ -2358,7 +2373,7 @@ export function App(): React.JSX.Element {
                 aria-selected={activeTab === PREVIEW_TAB}
                 tabIndex={activeTab === PREVIEW_TAB ? 0 : -1}
               >
-                <span className={`badge badge-${server.status}`} aria-hidden="true" /> Preview
+                <span className={`badge badge-${server.status}`} aria-hidden="true" /> {tr('shell.tabs.preview')}
                 {/* The dot's colour is the only thing that says whether the preview is running; this
                     is that same fact, for anyone who can't see the colour. */}
                 <span className="sr-only"> — {statusPreviewText}</span>
@@ -2380,12 +2395,12 @@ export function App(): React.JSX.Element {
                       disagree about what a `.ts` looks like. */}
                   <FileIcon name={fileName(t.path)} className="tab-file-icon" />
                   <span className="tab-name">{fileName(t.path)}</span>
-                  {t.dirty && <span className="tab-dot" title="Unsaved"><Icon name="dot" size={8} /></span>}
-                  {t.dirty && <span className="sr-only">unsaved changes</span>}
+                  {t.dirty && <span className="tab-dot" title={tr('shell.tabs.unsaved')}><Icon name="dot" size={8} /></span>}
+                  {t.dirty && <span className="sr-only">{tr('shell.tabs.unsavedChanges')}</span>}
                   <button
                     type="button"
                     className="tab-close"
-                    aria-label={`Close ${fileName(t.path)}`}
+                    aria-label={trf('shell.tabs.close', { name: speaker.ltr(fileName(t.path)) })}
                     tabIndex={-1}
                     onClick={(e) => {
                       e.stopPropagation()
@@ -2403,7 +2418,7 @@ export function App(): React.JSX.Element {
                 visible, and closing it returns to exactly what was there. Nothing is saved or lost
                 on close, because there is nothing here to save. */}
             {insightOpen && project && (
-              <React.Suspense fallback={<div className="iv-loading muted small" role="status">Opening Insight…</div>}>
+              <React.Suspense fallback={<div className="iv-loading muted small" role="status" dir={sayDir}>{tr('shell.tabs.openingInsight')}</div>}>
                 <InsightView
                   projectPath={project.path}
                   projectName={project.name}
@@ -2437,7 +2452,7 @@ export function App(): React.JSX.Element {
                     void window.studio.getUndoState().then(setUndoState)
                   }}
                   onReverted={(files) => {
-                    setEditMsg({ type: 'ok', text: `Rolled back ${files.length} change${files.length === 1 ? '' : 's'}.` })
+                    setEditMsg({ type: 'ok', text: sayCount('shell.toast.rolledBack', files.length) })
                     // A rollback is not a fix (never re-check) and it is the USER's action, not the AI's.
                     onAgentApplied(files, { skipVerify: true, actor: 'disk' })
                   }}
@@ -2462,7 +2477,7 @@ export function App(): React.JSX.Element {
                 onUninstall={async (item) => {
                   const res = await window.studio.extensionUninstall(item.id)
                   await window.studio.connectorRemove(item.id)
-                  setEditMsg({ type: res.ok ? 'ok' : 'err', text: res.ok ? `Removed ${item.name}.` : (res.error ?? `Removed ${item.name}.`) })
+                  setEditMsg({ type: res.ok ? 'ok' : 'err', text: res.ok || !res.error ? trf('menu.extRemoved.done', { name: item.name }) : res.error })
                   setExtDetail(null)
                 }}
                 onApproveTool={async (id, tool, approved) => {
@@ -2482,7 +2497,7 @@ export function App(): React.JSX.Element {
                   url={server.url}
                   status={server.status}
                   onStart={start}
-                  startLabel={surface.labels.runPreview}
+                  startLabel={tr(`topBar.labels.${surface.mode}.runPreview`)}
                   preloadUrl={previewPreloadUrl}
                   pickMode={pickMode}
                   onTogglePick={() => setPickMode((v) => !v)}
@@ -2493,13 +2508,14 @@ export function App(): React.JSX.Element {
                 <>
                   {inlineSel && inlineSel.path === activeTabObj.path && (
                     <div className="inline-edit-bar">
-                      <span className="inline-edit-range">
-                        {key('K')} · lines {inlineSel.startLine}–{inlineSel.endLine}
+                      <span className="inline-edit-range" dir={sayDir}>
+                        {trf('shell.inlineEdit.range', { keys: key('K'), from: inlineSel.startLine, to: inlineSel.endLine })}
                       </span>
                       <input
                         className="text-input inline-edit-input"
                         autoFocus
-                        placeholder='Describe the change, e.g. "add error handling"'
+                        dir={sayDir ? 'auto' : undefined}
+                        placeholder={tr('shell.inlineEdit.placeholder')}
                         value={inlineInstruction}
                         disabled={inlineBusy}
                         onChange={(e) => setInlineInstruction(e.target.value)}
@@ -2513,9 +2529,9 @@ export function App(): React.JSX.Element {
                         onClick={runInlineEdit}
                         disabled={inlineBusy || !inlineInstruction.trim()}
                       >
-                        {inlineBusy ? 'Rewriting…' : 'Rewrite'}
+                        {tr(inlineBusy ? 'shell.inlineEdit.rewriting' : 'shell.inlineEdit.rewrite')}
                       </button>
-                      <button className="btn btn-sm" onClick={() => setInlineSel(null)} disabled={inlineBusy} title="Cancel" aria-label="Cancel">
+                      <button className="btn btn-sm" onClick={() => setInlineSel(null)} disabled={inlineBusy} title={tr('shell.inlineEdit.cancel')} aria-label={tr('shell.inlineEdit.cancel')}>
                         ×
                       </button>
                     </div>
@@ -2555,7 +2571,7 @@ export function App(): React.JSX.Element {
             {/* Wave 21 "Put It Back": the armed delete says what would actually go, before it goes. */}
             {deletePreview && (
               <div className="toast">
-                <div className={`delete-preview ${deletePreview.band === 'red' ? 'error-box' : 'warn-box'}`}>
+                <div className={`delete-preview ${deletePreview.band === 'red' ? 'error-box' : 'warn-box'}`} dir={sayDir}>
                   <div className="dp-headline">{deletePreview.headline}</div>
                   {deletePreview.lines.map((l, i) => (
                     <div key={i} className="dp-line">{l}</div>
@@ -2565,7 +2581,7 @@ export function App(): React.JSX.Element {
                       {deletePreview.confirmLabel}
                     </button>
                     <button className="btn btn-sm" onClick={() => { setArmedTreeDelete(null); setDeletePreview(null) }}>
-                      Keep it
+                      {tr('shell.del.keep')}
                     </button>
                   </div>
                 </div>
@@ -2575,7 +2591,7 @@ export function App(): React.JSX.Element {
             {/* Wave 21 seatbelt: an action that would throw away unsaved typing stops here first. */}
             {pendingUnsaved && (
               <div className="toast">
-                <div className="unsaved-guard error-box">
+                <div className="unsaved-guard error-box" dir={sayDir}>
                   <div className="dp-headline">{pendingUnsaved.guard.headline}</div>
                   {pendingUnsaved.guard.lines.map((l, i) => (
                     <div key={i} className="dp-line">{l}</div>
@@ -2591,7 +2607,7 @@ export function App(): React.JSX.Element {
                           act(c)
                         }}
                       >
-                        {c === 'save' ? 'Save first' : c === 'discard' ? 'Discard my typing' : c === 'cancel' ? 'Cancel' : c === 'keep-mine' ? 'Keep mine' : 'Take theirs'}
+                        {tr(`shell.unsaved.choices.${c}`)}
                       </button>
                     ))}
                   </div>
@@ -2603,16 +2619,16 @@ export function App(): React.JSX.Element {
             {(editMsg || autoFixing) && (
               <div className="toast">
                 {editMsg ? (
-                  <div className={editMsg.type === 'ok' ? 'ok-box' : 'error-box'}>
+                  <div className={editMsg.type === 'ok' ? 'ok-box' : 'error-box'} dir={sayDir ? 'auto' : undefined}>
                     {editMsg.text}
                     {editMsg.type === 'err' && (
-                      <button className="toast-dismiss" onClick={() => setEditMsg(null)} title="Dismiss">
+                      <button className="toast-dismiss" onClick={() => setEditMsg(null)} title={tr('shell.toast.dismiss')}>
                         ×
                       </button>
                     )}
                   </div>
                 ) : (
-                  <div className="ok-box">Auto-fixing…</div>
+                  <div className="ok-box" dir={sayDir}>{tr('shell.toast.autoFixing')}</div>
                 )}
               </div>
             )}
@@ -2625,7 +2641,7 @@ export function App(): React.JSX.Element {
               onChange={setPanelHeight}
               min={120}
               max={Math.max(240, window.innerHeight - 220)}
-              label="Resize the panel"
+              label={tr('shell.panel.resize')}
               liveVar="--panel-h"
             />
           )}
@@ -2636,7 +2652,7 @@ export function App(): React.JSX.Element {
                     so ←/→ walk the strip the way every other tab bar in the app does. It had none of
                     this — the tabs were plain buttons, so a screen reader heard six unrelated
                     controls and Tab stopped on each of them. */}
-                <div className="seg seg-sm panel-tabs" role="tablist" aria-label="Panel views">
+                <div className="seg seg-sm panel-tabs" role="tablist" aria-label={tr('shell.panel.views')}>
                   {PANEL_TABS.filter((t) => surface.panelTabs.includes(t.id)).map((t, i, list) => {
                     const selected = panelTab === t.id
                     const count = t.id === 'problems' ? problems.length : 0
@@ -2667,19 +2683,19 @@ export function App(): React.JSX.Element {
                           }
                         }}
                       >
-                        {surface.labels.panel[t.id] ?? t.label}
+                        {tr(surface.labels.panel[t.id] ? 'shell.panel.history' : `shell.panel.tabs.${t.id}`)}
                         {/* The number is a badge, not part of the label, so the tab does not change
                             width as problems arrive. Spoken, "Problems 3" is ambiguous — hide the badge
                             and say what the number counts. */}
                         {count > 0 && <span className="panel-count" aria-hidden="true">{count}</span>}
-                        {count > 0 && <span className="sr-only">{` — ${count} problem${count === 1 ? '' : 's'}`}</span>}
+                        {count > 0 && <span className="sr-only">{` — ${trn('shell.panel.problemCount', count)}`}</span>}
                       </button>
                     )
                   })}
                 </div>
-                {panelContext && <span className="panel-context">{panelContext}</span>}
+                {panelContext && <span className="panel-context" dir={sayDir ? 'auto' : undefined}>{panelContext}</span>}
                 <span className="spacer" />
-                <button className="panel-close" onClick={() => openPanel(null)} title="Close panel" aria-label="Close panel">
+                <button className="panel-close" onClick={() => openPanel(null)} title={tr('shell.panel.close')} aria-label={tr('shell.panel.close')}>
                   <Icon name="close" size={13} />
                 </button>
               </header>
@@ -2698,7 +2714,7 @@ export function App(): React.JSX.Element {
                       </div>
                     )}
                     {logs.length === 0 && !server.error && (
-                      <div className="muted">No output yet — press Run preview.</div>
+                      <div className="muted" dir={sayDir}>{tr('shell.panel.noOutput')}</div>
                     )}
                     {logs.map((l, i) => (
                       <div key={i} className={`log log-${l.stream}`}>
@@ -2708,27 +2724,27 @@ export function App(): React.JSX.Element {
                   </div>
                 )}
                 {panelTab === 'problems' && (
-                  <div className="problems-body">
-                    {problems.length === 0 && <div className="muted small">No problems — errors from the preview, AI checks, and the dev server land here.</div>}
+                  <div className="problems-body" dir={sayDir}>
+                    {problems.length === 0 && <div className="muted small">{tr('shell.panel.noProblems')}</div>}
                     {problems.length > 0 && (
                       <div className="git-row problems-toolbar">
-                        <span className="muted small">{problems.length} problem{problems.length === 1 ? '' : 's'}</span>
+                        <span className="muted small">{trn('shell.panel.problemCount', problems.length)}</span>
                         <span className="spacer" />
-                        <button className="btn btn-sm" onClick={() => setProblems([])}>Clear all</button>
+                        <button className="btn btn-sm" onClick={() => setProblems([])}>{tr('shell.panel.clearAll')}</button>
                       </div>
                     )}
                     {problems.map((pr) => (
                       <div key={pr.id} className="problem-row">
-                        <span className={`ws-badge problem-badge-${pr.source}`}>{pr.source === 'preview' ? 'Preview' : pr.source === 'ai-check' ? 'AI check' : 'Dev server'}</span>
-                        <span className="problem-msg" title={pr.message}>{pr.message}</span>
+                        <span className={`ws-badge problem-badge-${pr.source}`}>{tr(`shell.panel.source.${pr.source}`)}</span>
+                        <span className="problem-msg" dir={sayDir ? 'auto' : undefined} title={pr.message}>{pr.message}</span>
                         {pr.file && (
                           <button className="btn btn-sm" onClick={() => openFileAtLine(pr.file!)} title={pr.file}>
-                            Open file
+                            {tr('shell.panel.openFile')}
                           </button>
                         )}
                         {pr.source === 'preview' && pr.file && (
                           <button className="btn btn-sm btn-primary" onClick={() => void runAutoFix(pr.message, pr.file!)}>
-                            Fix with AI
+                            {tr('shell.panel.fixWithAi')}
                           </button>
                         )}
                         <button className="btn btn-sm" onClick={() => setProblems((prev) => prev.filter((x) => x.id !== pr.id))}>×</button>
@@ -2739,7 +2755,7 @@ export function App(): React.JSX.Element {
                 {panelTab === 'changes' && (
                   <HistoryPanel
                     onReverted={(files) => {
-                      setEditMsg({ type: 'ok', text: `Rolled back ${files.length} change${files.length === 1 ? '' : 's'}.` })
+                      setEditMsg({ type: 'ok', text: sayCount('shell.toast.rolledBack', files.length) })
                       onAgentApplied(files, { skipVerify: true }) // same refresh path, but a rollback is not a fix
                     }}
                   />
@@ -2769,7 +2785,7 @@ export function App(): React.JSX.Element {
             min={280}
             max={640}
             side="right"
-            label="Resize the agent panel"
+            label={tr('shell.dock.resize')}
             liveVar="--right-w"
           />
         )}
@@ -2783,22 +2799,22 @@ export function App(): React.JSX.Element {
                   type="button"
                   className="right-collapse-btn"
                   onClick={() => setShowAgent(false)}
-                  title={`Hide Agent (${key('A', { shift: true })})`}
-                  aria-label="Hide Agent"
+                  title={trf('shell.dock.hideTitle', { keys: key('A', { shift: true }) })}
+                  aria-label={tr('shell.dock.hide')}
                 >
                   <Icon name="chevron-right" size={15} />
                 </button>
               </div>
             )}
             {selection && (
-              <div className="edit-panel">
-                <div className="edit-title">Selected element</div>
-                <div className="sel-chip">
+              <div className="edit-panel" dir={sayDir}>
+                <div className="edit-title">{tr('shell.dock.selected')}</div>
+                <div className="sel-chip" dir={sayDir ? 'ltr' : undefined}>
                   &lt;{selection.name}&gt; · {selection.file}:{selection.line}
                 </div>
                 <textarea
                   className="text-input textarea"
-                  placeholder='Describe the change, e.g. "make this button green and larger"'
+                  placeholder={tr('shell.dock.placeholder')}
                   value={instruction}
                   onChange={(e) => setInstruction(e.target.value)}
                   rows={3}
@@ -2808,15 +2824,15 @@ export function App(): React.JSX.Element {
                   onClick={applyEdit}
                   disabled={editing || goalRunning || !instruction.trim()}
                 >
-                  {editing ? 'Applying…' : 'Apply change'}
+                  {tr(editing ? 'shell.dock.applying' : 'shell.dock.apply')}
                 </button>
                 <button
                   className="btn btn-block"
                   onClick={runGoal}
                   disabled={editing || goalRunning || !instruction.trim()}
-                  title="Two models: one drafts, one finalizes the file"
+                  title={tr('shell.dock.polishTitle')}
                 >
-                  {goalRunning ? 'Running 2 models…' : 'Polish with 2 models'}
+                  {tr(goalRunning ? 'shell.dock.polishing' : 'shell.dock.polish')}
                 </button>
                 {goalSteps.length > 0 && (
                   <div className="steps">
@@ -2828,15 +2844,15 @@ export function App(): React.JSX.Element {
                   </div>
                 )}
                 <button className="btn btn-block" onClick={() => setSelection(null)}>
-                  Cancel
+                  {tr('shell.dock.cancel')}
                 </button>
               </div>
             )}
 
             {lastError && !autoFixing && (
-              <div className="err-card">
-                <div className="edit-title">Error in preview</div>
-                <div className="err-text">{lastError.message}</div>
+              <div className="err-card" dir={sayDir}>
+                <div className="edit-title">{tr('shell.dock.previewError')}</div>
+                <div className="err-text" dir={sayDir ? 'auto' : undefined}>{lastError.message}</div>
                 {(lastEditedFile || selection?.file) && (
                   <button
                     className="btn btn-primary btn-block"
@@ -2847,11 +2863,11 @@ export function App(): React.JSX.Element {
                       )
                     }
                   >
-                    Fix this error
+                    {tr('shell.dock.fixError')}
                   </button>
                 )}
                 <button className="btn btn-block" onClick={() => setLastError(null)}>
-                  Dismiss
+                  {tr('shell.dock.dismiss')}
                 </button>
               </div>
             )}
@@ -2876,13 +2892,13 @@ export function App(): React.JSX.Element {
             type="button"
             className={`right-reopen-tab ${agentBusy.running ? 'busy' : ''}`}
             onClick={() => setShowAgent(true)}
-            title={`Show Agent (${key('A', { shift: true })})`}
-            aria-label={agentBusy.running ? 'Show Agent — running' : 'Show Agent'}
+            title={trf('shell.dock.showTitle', { keys: key('A', { shift: true }) })}
+            aria-label={tr(agentBusy.running ? 'shell.dock.showRunning' : 'shell.dock.show')}
           >
             <Icon name="robot" size={15} />
             {/* The word, set vertically. An unlabelled 22px glyph is a mystery button; this is the
                 one control that says where the agent went, so it says it. */}
-            <span className="right-reopen-label" aria-hidden="true">Agent</span>
+            <span className="right-reopen-label" aria-hidden="true">{tr('shell.dock.agent')}</span>
             {agentBusy.running && <span className="right-reopen-dot" aria-hidden="true" />}
           </button>
         )}
@@ -2891,23 +2907,23 @@ export function App(): React.JSX.Element {
 
       {/* Status bar: the four things a non-coder always needs to know */}
       <footer className="statusbar">
-        <button className="status-chip" onClick={() => openPanel('activity')} title="Open the activity log">
+        <button className="status-chip" dir={sayDir} onClick={() => openPanel('activity')} title={tr('statusBar.preview.title')}>
           <span className={`status-dot sd-${server.status}`} />
           {statusPreviewText}
         </button>
-        <button className="status-chip" onClick={() => setShowSettings(true)} title="Change the AI model">
-          AI: {provider?.label ?? providerId}
+        <button className="status-chip" dir={sayDir} onClick={() => setShowSettings(true)} title={tr('statusBar.ai.title')}>
+          {trf('statusBar.ai.label', { name: provider ? providerLabel(provider, speaker) : providerId })}
           {model.trim() ? ` · ${model.trim()}` : ''}
         </button>
         {(agentBusy.running || agentBusy.queued > 0) && (
-          <button className="status-chip status-chip-busy" onClick={() => setShowAgent(true)} title="The agent keeps working even with its panel closed">
+          <button className="status-chip status-chip-busy" dir={sayDir} onClick={() => setShowAgent(true)} title={tr('statusBar.agent.title')}>
             <span className="status-dot sd-starting" />
-            Agent: working…{agentBusy.queued > 0 ? ` (+${agentBusy.queued} queued)` : ''}
+            {tr('statusBar.agent.working')}{agentBusy.queued > 0 ? trf('statusBar.agent.queued', { n: agentBusy.queued }) : ''}
           </button>
         )}
         {usage.requests > 0 && (
-          <button className="status-chip" onClick={() => setShowSettings(true)} title={`${usage.requests} AI requests this session${usage.capTokens ? ` · cap ~${usage.capTokens.toLocaleString()} tokens` : ' · no cap set'}${usage.lastModel ? ` · last: ${usage.lastModel}` : ''}`}>
-            AI spend: {usage.requests} req · ~{(usage.estTokens / 1000).toFixed(1)}k tok{usage.capTokens ? ` / ${(usage.capTokens / 1000).toFixed(0)}k` : ''}
+          <button className="status-chip" dir={sayDir} onClick={() => setShowSettings(true)} title={`${trf('statusBar.spend.titleRequests', { n: usage.requests })}${usage.capTokens ? trf('statusBar.spend.titleCap', { n: usage.capTokens.toLocaleString() }) : tr('statusBar.spend.titleNoCap')}${usage.lastModel ? trf('statusBar.spend.titleLast', { model: usage.lastModel }) : ''}`}>
+            {trf('statusBar.spend.label', { requests: usage.requests, tokens: (usage.estTokens / 1000).toFixed(1) })}{usage.capTokens ? trf('statusBar.spend.cap', { cap: (usage.capTokens / 1000).toFixed(0) }) : ''}
           </button>
         )}
         <span className="spacer" />
@@ -2915,43 +2931,45 @@ export function App(): React.JSX.Element {
             the switch, so a Builder user who hid the code can always get it back. */}
         <button
           className="status-chip mode-chip"
+          dir={sayDir}
           onClick={() => switchMode(mode === 'builder' ? 'developer' : 'builder')}
           title={
             mode === 'builder'
-              ? 'Builder mode — no code on screen. Click for Developer mode (editor, files, terminal, git).'
-              : 'Developer mode — the full IDE. Click for Builder mode (chat and preview only).'
+              ? tr('statusBar.mode.builderTitle')
+              : tr('statusBar.mode.developerTitle')
           }
         >
-          <Icon name={mode === 'builder' ? 'sparkle' : 'braces'} size={11} /> {describeMode(mode).title} mode
+          <Icon name={mode === 'builder' ? 'sparkle' : 'braces'} size={11} /> {tr(mode === 'builder' ? 'statusBar.mode.builder' : 'statusBar.mode.developer')}
         </button>
         {branch && surface.git && (
-          <button className="status-chip" onClick={() => setSidebarView('scm')} title="Open Source Control">
+          <button className="status-chip" onClick={() => setSidebarView('scm')} title={tr('shell.topBar.branchTitle')}>
             <Icon name="git-branch" size={11} /> {branch}
           </button>
         )}
         {remoteState.connected && (
-          <button className="status-chip status-chip-remote" onClick={() => openPanel('company')} title="Company server connection">
-            Company server: Connected
+          <button className="status-chip status-chip-remote" dir={sayDir} onClick={() => openPanel('company')} title={tr('statusBar.companyTitle')}>
+            {tr('statusBar.companyConnected')}
           </button>
         )}
         {managed && (
-          <span className="status-chip" title="An enterprise policy file controls AI providers and export rules on this machine">
-            <Icon name="shield" size={11} /> Managed by your company
+          <span className="status-chip" dir={sayDir} title={tr('statusBar.managedTitle')}>
+            <Icon name="shield" size={11} /> {tr('statusBar.managed')}
           </span>
         )}
         <button
           className={`status-chip air-gap-chip${airGapped ? ' status-chip-airgap' : ''}`}
+          dir={sayDir}
           onClick={() => void toggleAirGap()}
-          title={airGapped ? 'Air-Gapped: only the local model runs; outbound AI is blocked. Click to turn off.' : 'Click to air-gap: block all outbound AI and use the local model only.'}
+          title={airGapped ? tr('statusBar.airGappedTitle') : tr('statusBar.onlineAiTitle')}
         >
-          {airGapped ? <><Icon name="lock" size={11} /> Air-gapped</> : <><Icon name="globe" size={11} /> Online AI</>}
+          {airGapped ? <><Icon name="lock" size={11} /> {tr('statusBar.airGapped')}</> : <><Icon name="globe" size={11} /> {tr('statusBar.onlineAi')}</>}
         </button>
       </footer>
 
       {/* Settings modal */}
       {showSettings && (
         <Modal
-          label="Settings"
+          label={tr('topBar.settings')}
           onClose={() => {
             setShowSettings(false)
             setSettingsInitialTab(undefined)
@@ -2987,40 +3005,41 @@ export function App(): React.JSX.Element {
       {/* New project modal */}
       {showNewProject && (
         <Modal
-          label="New project"
+          label={tr('shell.newProject.title')}
           className="modal np-modal"
           dismissible={!npBusy}
           onClose={() => setShowNewProject(false)}
         >
-          <div className="settings-title">New project</div>
-          <label className="settings-field">
-            Name
+          <div className="settings-title" dir={sayDir}>{tr('shell.newProject.title')}</div>
+          <label className="settings-field" dir={sayDir}>
+            {tr('shell.newProject.name')}
             <input
               autoFocus
               className="text-input"
               placeholder="my-app"
+              dir={sayDir ? 'ltr' : undefined}
               value={npName}
               onChange={(e) => setNpName(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && void createNewProject()}
             />
           </label>
-          <label className="settings-field">
-            Template
+          <label className="settings-field" dir={sayDir}>
+            {tr('shell.newProject.template')}
             <select className="text-input" value={npTemplate} onChange={(e) => setNpTemplate(e.target.value)}>
               {(npTemplates.length ? npTemplates : [{ id: 'static-html', label: 'Simple website (no setup)' }]).map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.label}
+                  {t.id === 'static-html' || t.id === 'vite-react' ? tr(`shell.newProject.templates.${t.id}`) : t.label}
                 </option>
               ))}
             </select>
           </label>
-          <p className="muted small">Next you'll pick where to put it — then it opens, ready to preview.</p>
+          <p className="muted small" dir={sayDir}>{tr('shell.newProject.hint')}</p>
           <div className="git-row">
             <button className="btn btn-primary" onClick={createNewProject} disabled={npBusy}>
-              {npBusy ? 'Creating…' : 'Choose location & create'}
+              {tr(npBusy ? 'shell.newProject.creating' : 'shell.newProject.create')}
             </button>
             <button className="btn" onClick={() => setShowNewProject(false)} disabled={npBusy}>
-              Cancel
+              {tr('shell.newProject.cancel')}
             </button>
           </div>
         </Modal>

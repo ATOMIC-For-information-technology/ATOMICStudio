@@ -1,4 +1,6 @@
 import React from 'react'
+import { useTranslation } from '../i18n'
+import { speak } from '../../../shared/say'
 import type { DiffLine, DiffLineKind } from '../../../shared/types'
 
 /**
@@ -15,11 +17,12 @@ export function diffLineClass(kind: DiffLineKind): string {
 }
 
 export function DiffLines({ lines, className }: { lines: DiffLine[]; className?: string }): React.JSX.Element {
+  const { tr, codeDir } = useTranslation()
   return (
-    <pre className={className ?? 'diff-body'}>
+    <pre className={className ?? 'diff-body'} dir={codeDir}>
       {lines.map((l, i) => (
         <div key={i} className={diffLineClass(l.kind)}>
-          {l.text}
+          {speak(tr, l.said, l.text)}
         </div>
       ))}
     </pre>

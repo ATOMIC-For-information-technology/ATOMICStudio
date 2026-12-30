@@ -48,7 +48,7 @@ export async function ghRepos(): Promise<GhRepo[]> {
 export async function ghClone(cloneUrl: string, destDir: string): Promise<GitResult & { path?: string }> {
   const name = basename(cloneUrl, '.git')
   const target = join(destDir, name)
-  if (existsSync(target)) return { ok: false, error: `${target} already exists.` }
+  if (existsSync(target)) return { ok: false, error: `${target} already exists.`, said: [{ code: '@scm.err.exists', vars: { path: target } }] }
   const res = await git(destDir, `clone ${JSON.stringify(cloneUrl)} ${JSON.stringify(target)}`, true)
   if (res.code !== 0) return { ok: false, error: tail(res.output) }
   return { ok: true, path: target }

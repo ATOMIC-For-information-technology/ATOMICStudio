@@ -2,6 +2,7 @@ import React from 'react'
 import { Icon } from '../Icon'
 import type { IconName } from '../Icon'
 import type { CheckView } from './types'
+import { useTranslation } from '../../i18n'
 
 /**
  * One row of the project review.
@@ -28,6 +29,7 @@ export function CheckRow({
   onRun: () => void
   children?: React.ReactNode
 }): React.JSX.Element {
+  const { t, tf, codeDir } = useTranslation()
   // A check that found something is "needs attention", which is a WARNING state, not a pass —
   // the phase alone cannot say that, because the scan itself succeeded.
   const attention = check.findings !== null && check.findings > 0 && (check.phase === 'ok' || check.phase === 'partial')
@@ -38,15 +40,15 @@ export function CheckRow({
         <span className="iv-check-mark" aria-hidden="true"><Icon name={mark.icon} size={13} /></span>
         <span className="iv-check-name">{check.label}</span>
         <span className="iv-check-status">{check.status}</span>
-        {check.stale && <span className="iv-tag" title="The project changed after this ran">stale</span>}
+        {check.stale && <span className="iv-tag" title={t('insight.check.staleTitle')}>{t('insight.check.stale')}</span>}
         <span className="spacer" />
         <button type="button" className="btn btn-sm" onClick={onRun} disabled={check.phase === 'loading'}>
-          {check.phase === 'not-run' ? 'Run' : 'Run again'}
+          {check.phase === 'not-run' ? t('insight.check.run') : t('insight.check.runAgain')}
         </button>
       </div>
       <div className="iv-check-scope muted small">{check.scope}</div>
       {check.caveat && <div className="iv-caveat muted small"><Icon name="alert" size={10} /> {check.caveat}</div>}
-      {check.error && <div className="iv-caveat iv-caveat-error small">Could not run: {check.error}</div>}
+      {check.error && <div className="iv-caveat iv-caveat-error small" dir={codeDir ? 'auto' : undefined}>{tf('insight.check.couldNotRun', { error: check.error })}</div>}
       {children && <div className="iv-check-body">{children}</div>}
     </div>
   )

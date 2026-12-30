@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import type { Said } from '../shared/say'
 import type { ForgeRepo, ForgeUser, GitServer } from '../shared/types'
 import type { Forge } from './forge'
 import { enterprisePolicy, identityRequired } from './policy'
@@ -91,8 +92,8 @@ export function serverConfig(): GitServer | null {
  * `IPC.gitServerSave` handler in index.ts keeps its own copy of this check too (see the comment
  * there for why two layers is deliberate).
  */
-export function saveServerConfig(s: GitServer): { ok: boolean; error?: string } {
-  if (identityRequired()) return { ok: false, error: 'Your organisation manages this setting.' }
+export function saveServerConfig(s: GitServer): { ok: boolean; error?: string; said?: Said[] } {
+  if (identityRequired()) return { ok: false, error: 'Your organisation manages this setting.', said: [{ code: '@scm.err.managedSetting' }] }
   try {
     const p = configPath()
     const existing = existsSync(p) ? (JSON.parse(readFileSync(p, 'utf8')) as AtomicForgeConfig) : {}

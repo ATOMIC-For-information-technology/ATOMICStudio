@@ -8,6 +8,7 @@ import type { DiffLine } from '../../../../shared/types'
 import { goTarget } from './derive'
 import type { Health } from './derive'
 import type { OverviewData, Verdict } from './types'
+import { useTranslation } from '../../i18n'
 import type { AppPassport, SettingsCheckup } from '../../../../shared/passport'
 
 interface Props {
@@ -56,6 +57,7 @@ export function InsightOverview(props: Props): React.JSX.Element {
   const { data, verdict, plan, health, passport, checkup, analytics } = props
   const safety = data.safety.data
   const top = plan.items.slice(0, 3)
+  const { t, tf, tn, tr, codeDir } = useTranslation()
 
   return (
     <div className="iv-overview">
@@ -66,7 +68,7 @@ export function InsightOverview(props: Props): React.JSX.Element {
           <p className="iv-verdict-text">{verdict.headline}</p>
           {verdict.action && (
             <button type="button" className="btn btn-primary iv-primary" onClick={props.onPrimary} disabled={props.backupBusy} title={verdict.action.why}>
-              {props.backupBusy && verdict.action.id === 'backup' ? 'Backing up…' : verdict.action.label}
+              {props.backupBusy && verdict.action.id === 'backup' ? t('insight.overview.backingUp') : verdict.action.label}
             </button>
           )}
         </div>
@@ -95,7 +97,7 @@ export function InsightOverview(props: Props): React.JSX.Element {
 
       {/* ── do these next ───────────────────────────────────────────────────────────── */}
       <section className="iv-block">
-        <h3 className="iv-h">Do these next</h3>
+        <h3 className="iv-h">{t('insight.handoff.next')}</h3>
         {/* OUTSIDE the branch below, because generating tests is what empties it. The confirmation
             used to live in the non-empty arm, so a successful run removed the "add tests" item,
             left the plan with nothing in it, and took the receipt down with the work that earned
@@ -105,8 +107,8 @@ export function InsightOverview(props: Props): React.JSX.Element {
         {top.length === 0 ? (
           <InsightEmpty
             icon="check"
-            title="Nothing is waiting on you."
-            detail={plan.items.length === 0 && data.insight.phase === 'not-run' ? 'Run a project review to be sure.' : 'Everything found so far is handled.'}
+            title={t('insight.overview.nothingWaiting')}
+            detail={plan.items.length === 0 && data.insight.phase === 'not-run' ? t('insight.overview.runReview') : t('insight.overview.allHandled')}
           />
         ) : (
           <>
@@ -114,30 +116,30 @@ export function InsightOverview(props: Props): React.JSX.Element {
             <ul className="iv-list action-plan">
               {top.map((it, i) => (
                 <li key={i} className={`iv-row action-row iv-sev-${it.severity}`}>
-                  <span className={`iv-sev ws-badge iv-sev-tag-${it.severity}`}>{it.severity}</span>
+                  <span className={`iv-sev ws-badge iv-sev-tag-${it.severity}`}>{t(`insight.severity.${it.severity}`)}</span>
                   <span className="iv-row-text debt-detail"><b>{it.title}</b> — {it.detail}</span>
                   {/* Go before Fix with AI: looking is the cheaper, reversible option, so it reads
                       first. Rendered only when `goTarget` has somewhere real to send the reader. */}
                   {goTarget(it) && (
-                    <button type="button" className="btn btn-sm" onClick={() => props.onGo(it)} title="Show me what this is about">
-                      Go
+                    <button type="button" className="btn btn-sm" onClick={() => props.onGo(it)} title={t('insight.overview.goTitle')}>
+                      {t('insight.overview.go')}
                     </button>
                   )}
                   {(it.kind === 'security' || it.kind === 'debt' || it.kind === 'design' || it.kind === 'deps') && (
-                    <button type="button" className="btn btn-sm" onClick={() => props.onFixWithAi(it)} title="Opens the agent with a ready-to-run instruction. You still press Send.">
-                      Fix with AI
+                    <button type="button" className="btn btn-sm" onClick={() => props.onFixWithAi(it)} title={t('insight.overview.fixTitle')}>
+                      {t('insight.fixWithAi')}
                     </button>
                   )}
                   {it.kind === 'tests' && props.canGenerateTests && (
-                    <button type="button" className="btn btn-sm" onClick={props.onGenerateTests} title="Creates a test file for the file open in the editor">
-                      Generate tests
+                    <button type="button" className="btn btn-sm" onClick={props.onGenerateTests} title={t('insight.overview.genTestsTitle')}>
+                      {t('insight.overview.genTests')}
                     </button>
                   )}
                 </li>
               ))}
             </ul>
             {plan.items.length > top.length && (
-              <p className="muted small">{plan.items.length - top.length} more in Review.</p>
+              <p className="muted small">{tn('insight.overview.moreInReview', plan.items.length - top.length)}</p>
             )}
           </>
         )}
@@ -146,25 +148,25 @@ export function InsightOverview(props: Props): React.JSX.Element {
       <div className="iv-cols">
         {/* ── what this project is ──────────────────────────────────────────────────── */}
         <section className="iv-block">
-          <h3 className="iv-h">This project</h3>
+          <h3 className="iv-h">{t('insight.overview.thisProject')}</h3>
           {health ? (
             <div className="iv-tiles">
-              <span className="iv-tile">{health.files} files</span>
-              <span className="iv-tile">{health.definitions} definitions</span>
-              <span className="iv-tile">{health.debtCount} debt signals</span>
-              <span className="iv-tile">{health.deps} dependencies</span>
-              <span className="iv-tile">tests: {health.testsKnown === 'yes' ? 'found' : health.testsKnown === 'no' ? 'none found' : 'not sure'}</span>
-              <span className="iv-tile">{health.secrets === null ? 'secrets: not checked' : `${health.secrets} secret${health.secrets === 1 ? '' : 's'}`}</span>
-              <span className="iv-tile iv-tile-score" title="A rough score over the signals gathered so far. It cannot see what has not been checked, so it never outranks a real finding.">
-                health {health.score}/100
+              <span className="iv-tile">{tn('insight.tile.files', health.files)}</span>
+              <span className="iv-tile">{tn('insight.tile.definitions', health.definitions)}</span>
+              <span className="iv-tile">{tn('insight.tile.debt', health.debtCount)}</span>
+              <span className="iv-tile">{tn('insight.tile.deps', health.deps)}</span>
+              <span className="iv-tile">{t(`insight.tile.tests.${health.testsKnown}`)}</span>
+              <span className="iv-tile">{health.secrets === null ? t('insight.tile.secretsUnknown') : tn('insight.tile.secrets', health.secrets)}</span>
+              <span className="iv-tile iv-tile-score" title={t('insight.tile.healthTitle')}>
+                {tf('insight.tile.health', { n: health.score })}
               </span>
             </div>
           ) : (
-            <InsightEmpty title="Not read yet." detail="The project index is still building." />
+            <InsightEmpty title={t('insight.overview.notRead')} detail={t('insight.overview.indexBuilding')} />
           )}
           {data.insight.caveat && <p className="iv-caveat muted small"><Icon name="alert" size={10} /> {data.insight.caveat}</p>}
           {analytics.length > 1 && (
-            <div className="iv-spark health-spark" title={`Health across ${analytics.length} snapshots`}>
+            <div className="iv-spark health-spark" title={tn('insight.overview.sparkTitle', analytics.length)}>
               <svg className="spark-svg" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
                 <polyline
                   fill="none"
@@ -174,37 +176,37 @@ export function InsightOverview(props: Props): React.JSX.Element {
                   points={analytics.map((a, i) => `${(i / (analytics.length - 1)) * 100},${23 - (Math.max(0, Math.min(100, a.score)) / 100) * 22}`).join(' ')}
                 />
               </svg>
-              <span className="muted small">health over {analytics.length} days</span>
+              <span className="muted small">{tn('insight.overview.sparkDays', analytics.length)}</span>
             </div>
           )}
           {(passport.builtWith.length > 0 || passport.startsAt.length > 0 || passport.stores.length > 0) && (
             <dl className="iv-facts app-passport">
-              {passport.builtWith.length > 0 && (<><dt>Built with</dt><dd>{passport.builtWith.join(', ')}</dd></>)}
-              {passport.startsAt.length > 0 && (<><dt>Starts at</dt><dd>{passport.startsAt.join(', ')}</dd></>)}
-              {passport.stores.length > 0 && (<><dt>Stores</dt><dd>{passport.stores.join(', ')}</dd></>)}
+              {passport.builtWith.length > 0 && (<><dt>{t('insight.handoff.builtWith')}</dt><dd dir={codeDir}>{passport.builtWith.join(', ')}</dd></>)}
+              {passport.startsAt.length > 0 && (<><dt>{t('insight.handoff.startsAt')}</dt><dd dir={codeDir}>{passport.startsAt.join(', ')}</dd></>)}
+              {passport.stores.length > 0 && (<><dt>{t('insight.handoff.stores')}</dt><dd dir={codeDir}>{passport.stores.join(', ')}</dd></>)}
             </dl>
           )}
           <div className="iv-actions">
             <button type="button" className="btn btn-sm" onClick={props.onExplain} disabled={props.explainBusy}>
-              {props.explainBusy ? 'Reading your project…' : 'Explain this project'}
+              {props.explainBusy ? t('insight.overview.explaining') : t('insight.overview.explain')}
             </button>
             {(passport.builtWith.length > 0 || passport.startsAt.length > 0) && (
-              <button type="button" className="btn btn-sm" onClick={props.onCopyHandoff} title="Copy a plain-text brief to paste to a developer or another AI">
-                Copy handoff summary
+              <button type="button" className="btn btn-sm" onClick={props.onCopyHandoff} title={t('insight.overview.copyHandoffTitle')}>
+                {t('insight.overview.copyHandoff')}
               </button>
             )}
           </div>
-          {props.explainText && <pre className="iv-explain insight-explain">{props.explainText}</pre>}
+          {props.explainText && <pre className="iv-explain insight-explain" dir={codeDir ? 'auto' : undefined}>{props.explainText}</pre>}
           {(checkup.needed.length > 0 || checkup.unused.length > 0) && (
             <div className="iv-checkup settings-checkup">
-              <h4 className="iv-h4">Settings checkup</h4>
+              <h4 className="iv-h4">{t('insight.checkup.title')}</h4>
               {checkup.needed.map((name) => (
-                <div key={name} className="iv-row"><span className="iv-sev iv-sev-tag-medium">needs</span><span className="iv-row-text debt-detail">{name}</span></div>
+                <div key={name} className="iv-row"><span className="iv-sev iv-sev-tag-medium">{t('insight.checkup.needs')}</span><span className="iv-row-text debt-detail" dir={codeDir}>{name}</span></div>
               ))}
               {checkup.unused.map((u) => (
                 <div key={u.name} className="iv-row">
-                  <span className="iv-sev ws-badge">unused</span>
-                  <span className="iv-row-text debt-detail">{u.name}{u.hint && <span className="muted small"> — possible match: {u.hint}</span>}</span>
+                  <span className="iv-sev ws-badge">{t('insight.checkup.unused')}</span>
+                  <span className="iv-row-text debt-detail">{tr.ltr(u.name)}{u.hint && <span className="muted small">{tf('insight.checkup.hint', { name: tr.ltr(u.hint) })}</span>}</span>
                 </div>
               ))}
             </div>
@@ -213,25 +215,25 @@ export function InsightOverview(props: Props): React.JSX.Element {
 
         {/* ── changes since the last backup ─────────────────────────────────────────── */}
         <section className="iv-block">
-          <h3 className="iv-h">Since your last backup</h3>
-          {data.safety.phase === 'error' && <p className="iv-caveat iv-caveat-error small">Could not read this project's git state.</p>}
+          <h3 className="iv-h">{t('insight.overview.sinceBackup')}</h3>
+          {data.safety.phase === 'error' && <p className="iv-caveat iv-caveat-error small">{t('insight.overview.gitError')}</p>}
           {safety && safety.changed.length === 0 && (
-            <InsightEmpty icon="check" title="Nothing has changed since your last backup." />
+            <InsightEmpty icon="check" title={t('insight.overview.noChanges')} />
           )}
           {safety && safety.changed.length > 0 && (
             <>
               <ul className="iv-list changed-files">
                 {safety.changed.slice(0, 40).map((c) => (
                   <li key={c.file} className={`iv-row changed-row changed-${c.kind}`}>
-                    <span className="iv-row-text debt-detail">{formatChangedFiles(c)}</span>
-                    <button type="button" className="btn btn-sm" onClick={() => props.onCompare(c.file)} title="A read-only before/after against your last backup">
-                      Compare
+                    <span className="iv-row-text debt-detail">{formatChangedFiles(c, tr)}</span>
+                    <button type="button" className="btn btn-sm" onClick={() => props.onCompare(c.file)} title={t('insight.overview.compareTitle')}>
+                      {t('insight.overview.compare')}
                     </button>
                   </li>
                 ))}
               </ul>
-              {moreLine(Math.min(safety.changed.length, 40), safety.total) && (
-                <p className="muted small">{moreLine(Math.min(safety.changed.length, 40), safety.total)}</p>
+              {moreLine(Math.min(safety.changed.length, 40), safety.total, tr) && (
+                <p className="muted small">{moreLine(Math.min(safety.changed.length, 40), safety.total, tr)}</p>
               )}
               {data.safety.caveat && <p className="iv-caveat muted small"><Icon name="alert" size={10} /> {data.safety.caveat}</p>}
             </>
@@ -243,24 +245,24 @@ export function InsightOverview(props: Props): React.JSX.Element {
       {props.restoreDiff && (
         <section className="iv-block iv-restore restore-diff">
           <div className="iv-restore-head">
-            <h3 className="iv-h">{props.restoreDiff.file} — now vs last backup</h3>
+            <h3 className="iv-h">{tf('insight.restore.title', { file: tr.ltr(props.restoreDiff.file) })}</h3>
             <span className="spacer" />
-            <button type="button" className="btn btn-sm" onClick={props.onCloseDiff}>Close</button>
+            <button type="button" className="btn btn-sm" onClick={props.onCloseDiff}>{t('insight.restore.close')}</button>
             {props.restoreDiff.inBackup && !props.restoreArmed && (
-              <button type="button" className="btn btn-sm btn-danger" onClick={() => props.onArmRestore(true)} title="Overwrite the current file with its last-backup version. This is undoable.">
-                Restore to last backup
+              <button type="button" className="btn btn-sm btn-danger" onClick={() => props.onArmRestore(true)} title={t('insight.restore.restoreTitle')}>
+                {t('insight.restore.restore')}
               </button>
             )}
             {props.restoreDiff.inBackup && props.restoreArmed && (
               <>
-                <span className="muted small">Replace the current file? (you can Undo it)</span>
-                <button type="button" className="btn btn-sm btn-danger" onClick={() => props.onRestore(props.restoreDiff!.file)}>Yes, restore</button>
-                <button type="button" className="btn btn-sm" onClick={() => props.onArmRestore(false)}>Cancel</button>
+                <span className="muted small">{t('insight.restore.confirm')}</span>
+                <button type="button" className="btn btn-sm btn-danger" onClick={() => props.onRestore(props.restoreDiff!.file)}>{t('insight.restore.yes')}</button>
+                <button type="button" className="btn btn-sm" onClick={() => props.onArmRestore(false)}>{t('insight.restore.cancel')}</button>
               </>
             )}
           </div>
-          {!props.restoreDiff.inBackup && <p className="muted small">This file wasn&apos;t in your last backup, so there&apos;s nothing to restore it to.</p>}
-          <pre className="diff-body restore-diff-body">
+          {!props.restoreDiff.inBackup && <p className="muted small">{t('insight.restore.notInBackup')}</p>}
+          <pre className="diff-body restore-diff-body" dir={codeDir}>
             {props.restoreDiff.lines.map((l, k) => (
               <div key={k} className={`dl dl-${l.kind}`}>{l.kind === 'add' ? '+ ' : l.kind === 'del' ? '− ' : '  '}{l.text}</div>
             ))}

@@ -1,3 +1,4 @@
+import type { Said } from './say'
 import {
   buildTheme,
   mix,
@@ -44,6 +45,7 @@ export interface ThemeImportResult {
   ok: boolean
   theme?: Theme
   error?: string
+  said?: Said[]
 }
 
 /** Accept only `#rgb`/`#rrggbb`/`#rrggbbaa`; anything else is treated as absent, never as a value. */
@@ -192,7 +194,7 @@ export function themeIdFromName(name: string): string {
  * dropped on this by mistake would otherwise import as a black-on-black theme with no explanation.
  */
 export function importVsCodeTheme(file: unknown, fallbackName: string): ThemeImportResult {
-  if (!file || typeof file !== 'object') return { ok: false, error: 'That file is not a JSON object.' }
+  if (!file || typeof file !== 'object') return { ok: false, error: 'That file is not a JSON object.', said: [{ code: '@settings.err.themeNotObject' }] }
   const f = file as VsCodeThemeFile
   const colors = (f.colors && typeof f.colors === 'object' ? f.colors : {}) as Record<string, string>
   const hasTokens = Array.isArray(f.tokenColors) && f.tokenColors.length > 0
@@ -202,7 +204,8 @@ export function importVsCodeTheme(file: unknown, fallbackName: string): ThemeImp
       ok: false,
       error: f.include
         ? 'That theme file only points at another theme (an "include" chain), which this cannot follow. Import the file it points to instead.'
-        : 'That JSON has no "colors" or "tokenColors" — it does not look like a VS Code colour theme.'
+        : 'That JSON has no "colors" or "tokenColors" — it does not look like a VS Code colour theme.',
+      said: [{ code: f.include ? '@settings.err.themeInclude' : '@settings.err.themeNoColours' }]
     }
   }
 

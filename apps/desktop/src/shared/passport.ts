@@ -1,5 +1,6 @@
 import type { ProjectBrain } from './types'
 import type { ActionPlan } from './actionplan'
+import type { Translator } from '../renderer/src/i18n/core'
 
 /**
  * App Passport — the offline "know your app" fold. A PURE, no-model reduction of the already-computed
@@ -54,14 +55,16 @@ export function buildPassport(brain: ProjectBrain | null): AppPassport {
  * plan). PURE string assembly. NAMES ONLY — it consumes projectBrain/actionPlan text, never a secret
  * value (Secret Handling Protocol).
  */
-export function buildHandoff(passport: AppPassport, plan: ActionPlan): string {
-  const lines: string[] = ['# Project handoff', '']
-  if (passport.builtWith.length) lines.push('Built with: ' + passport.builtWith.join(', '))
-  if (passport.startsAt.length) lines.push('Starts at: ' + passport.startsAt.join(', '))
-  if (passport.stores.length) lines.push('Stores: ' + passport.stores.join(', '))
-  lines.push('', '## Do these next', plan.summary)
-  for (const item of plan.items) lines.push('- [' + item.severity + '] ' + item.title + ' — ' + item.detail)
-  return lines.join('\n')
+export function buildHandoff(passport: AppPassport, plan: ActionPlan, tr?: Translator): string {
+  const w = (key: string, english: string): string => (tr ? tr.t(`insight.handoff.${key}`) : english)
+  const lines: string[] = ['# ' + w('title', 'Project handoff'), '']
+  if (passport.builtWith.length) lines.push(w('builtWith', 'Built with') + ': ' + passport.builtWith.join(', '))
+  if (passport.startsAt.length) lines.push(w('startsAt', 'Starts at') + ': ' + passport.startsAt.join(', '))
+  if (passport.stores.length) lines.push(w('stores', 'Stores') + ': ' + passport.stores.join(', '))
+  lines.push('', '## ' + w('next', 'Do these next'), plan.summary)
+  for (const item of plan.items) lines.push('- [' + (tr ? tr.t(`insight.severity.${item.severity}`) : item.severity) + '] ' + item.title + ' — ' + item.detail)
+  // Pasted into another program: the invisible direction marks used on screen must not travel with it.
+  return tr ? lines.join('\n').replace(/[\u2066\u2069]/g, '') : lines.join('\n')
 }
 
 /**

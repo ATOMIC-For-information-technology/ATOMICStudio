@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import type { Device } from '../devices'
+import { useTranslation } from '../i18n'
 import { IPC } from '../../../shared/ipc'
 import type { CanvasError, CanvasSelection } from '../../../shared/types'
 
@@ -58,6 +59,7 @@ export function getPreviewTarget(): WebviewEl | null {
  * keeping the device's logical resolution.
  */
 export function DeviceFrame({ device, url, preloadUrl, pickMode, onSelect, onError, zoom }: Props): React.JSX.Element {
+  const { t } = useTranslation()
   const webviewRef = useRef<WebviewEl | null>(null)
   const readyRef = useRef(false)
 
@@ -127,7 +129,7 @@ export function DeviceFrame({ device, url, preloadUrl, pickMode, onSelect, onErr
   return (
     <div className="device" data-kind={device.kind} data-pick={pickMode ? 'on' : 'off'}>
       <div className="device-label">
-        {device.label} · {device.width}×{device.height}
+        {device.id === 'desktop' ? t('shell.preview.desktop') : device.label} · {device.width}×{device.height}
       </div>
       <div
         className="device-screen"
@@ -146,7 +148,7 @@ export function DeviceFrame({ device, url, preloadUrl, pickMode, onSelect, onErr
               allowpopups="true"
             />
           ) : (
-            <div className="device-empty">Preview will appear here</div>
+            <div className="device-empty">{t('shell.preview.deviceEmpty')}</div>
           )}
         </div>
       </div>

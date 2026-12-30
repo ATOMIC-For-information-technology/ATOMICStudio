@@ -1,6 +1,7 @@
 import { app, safeStorage } from 'electron'
 import { join } from 'node:path'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import type { Said } from '../shared/say'
 
 /**
  * Stores the user's AI provider API keys encrypted at rest using the OS keychain
@@ -56,6 +57,8 @@ export function vaultStatus(): VaultStatus {
 export interface SaveKeyResult {
   ok: boolean
   error?: string
+  /** The same sentence as `error`, sayable in the window's language. Never carries the key. */
+  said?: Said[]
 }
 
 /**
@@ -71,7 +74,8 @@ export function setApiKey(provider: string, key: string): SaveKeyResult {
     return {
       ok: false,
       error:
-        'Your saved keys exist but this Mac will not unlock them, so saving now would erase the others. This usually means the app was moved or renamed, or the login keychain is locked. Unlock your keychain and restart Studio — or delete atomic-studio-keys.bin from the app data folder to start the key list fresh.'
+        'Your saved keys exist but this Mac will not unlock them, so saving now would erase the others. This usually means the app was moved or renamed, or the login keychain is locked. Unlock your keychain and restart Studio — or delete atomic-studio-keys.bin from the app data folder to start the key list fresh.',
+      said: [{ code: '@settings.err.vaultLocked' }]
     }
   }
   const all = { ...current.keys, [provider]: key }
@@ -81,7 +85,8 @@ export function setApiKey(provider: string, key: string): SaveKeyResult {
     writeFileSync(keyFile(), enc)
     return { ok: true }
   } catch (e) {
-    return { ok: false, error: `Studio could not save the key: ${e instanceof Error ? e.message : String(e)}` }
+    const reason = e instanceof Error ? e.message : String(e)
+    return { ok: false, error: `Studio could not save the key: ${reason}`, said: [{ code: '@settings.err.keyNotSaved', vars: { reason } }] }
   }
 }
 

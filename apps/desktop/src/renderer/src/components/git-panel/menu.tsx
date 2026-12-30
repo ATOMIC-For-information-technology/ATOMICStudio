@@ -21,6 +21,8 @@ interface Props {
   ariaLabel: string
   /** Fixed screen position (context menu). Omitted: anchored under the trigger by CSS. */
   at?: { x: number; y: number }
+  /** The menu hangs from a right-to-left row (Arabic): it opens from its left edge instead of its right. */
+  rtl?: boolean
 }
 
 /**
@@ -32,7 +34,7 @@ interface Props {
  * closes and returns focus to whatever opened it. Clicking anywhere else closes it. Disabled
  * entries stay visible with their reason, because a control that vanishes teaches nothing.
  */
-export function Menu({ entries, onPick, onClose, ariaLabel, at }: Props): React.JSX.Element {
+export function Menu({ entries, onPick, onClose, ariaLabel, at, rtl }: Props): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const enabled = entries.map((e, i) => (e.disabled ? -1 : i)).filter((i) => i >= 0)
   const [active, setActive] = useState<number>(enabled[0] ?? 0)
@@ -68,7 +70,7 @@ export function Menu({ entries, onPick, onClose, ariaLabel, at }: Props): React.
       className={`scm-menu${at ? ' scm-menu-fixed' : ''}`}
       role="menu"
       aria-label={ariaLabel}
-      style={at ? { left: at.x, top: at.y } : undefined}
+      style={at ? { left: at.x, top: at.y } : rtl ? { left: 0, right: 'auto' } : undefined}
       onKeyDown={(e) => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() }
         else if (e.key === 'ArrowDown') { e.preventDefault(); step(1) }
@@ -85,6 +87,7 @@ export function Menu({ entries, onPick, onClose, ariaLabel, at }: Props): React.
             type="button"
             role="menuitem"
             className={`scm-menu-item${m.danger ? ' scm-menu-danger' : ''}`}
+            style={rtl ? { textAlign: 'start' } : undefined}
             data-active={i === active ? 'true' : undefined}
             tabIndex={i === active ? 0 : -1}
             disabled={m.disabled}

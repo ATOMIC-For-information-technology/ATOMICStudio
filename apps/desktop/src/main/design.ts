@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import * as fsService from './fs-service'
 import { audit } from './audit'
+import { inEnglish, type Said } from '../shared/say'
 import type { DesignReview } from '../shared/types'
 
 /**
@@ -180,17 +181,20 @@ export function designReview(root: string): DesignReview {
   const fontSizeScale = [...fontSizes].sort((a, b) => a - b)
   const distinctColors = paletteArr.length
 
-  const problems: string[] = []
-  if (hardcodedColors > Math.max(3, tokensUsed)) problems.push(`${hardcodedColors} hardcoded colors`)
-  if (nearDuplicates.length) problems.push(`${nearDuplicates.length} near-duplicate color pair${nearDuplicates.length === 1 ? '' : 's'}`)
-  if (spacingScale.length > 12) problems.push(`${spacingScale.length} distinct spacing values`)
+  const problems: Said[] = []
+  if (hardcodedColors > Math.max(3, tokensUsed)) problems.push({ code: 'design.hardcoded', vars: { n: hardcodedColors } })
+  if (nearDuplicates.length) problems.push({ code: 'design.nearPairs', vars: { n: nearDuplicates.length } })
+  if (spacingScale.length > 12) problems.push({ code: 'design.spacing', vars: { n: spacingScale.length } })
   const ok = problems.length === 0
-  const verdict = files === 0
-    ? 'No style files found to review.'
-    : ok
-      ? `Consistent — ${distinctColors} colors, ${tokensUsed} token uses, tidy scale.`
-      : `Design could be tighter: ${problems.join(', ')}.`
+  const said: Said[] = [
+    files === 0
+      ? { code: 'design.verdict.none' }
+      : ok
+        ? { code: 'design.verdict.ok', vars: { colors: distinctColors, tokens: tokensUsed } }
+        : { code: 'design.verdict.tighter', vars: { problems } }
+  ]
+  const verdict = inEnglish(said)
 
   audit('design-review', `${files} style files · ${distinctColors} colors · ${hardcodedColors} hardcoded`)
-  return { ok, verdict, palette: top, hardcodedColors, tokensUsed, nearDuplicates, spacingScale, fontSizeScale, filesScanned: files }
+  return { ok, verdict, said, palette: top, hardcodedColors, tokensUsed, nearDuplicates, spacingScale, fontSizeScale, filesScanned: files }
 }

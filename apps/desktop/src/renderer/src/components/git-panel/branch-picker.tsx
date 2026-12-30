@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../Icon'
+import { useTranslation } from '../../i18n'
+import { fill } from './wording'
 import type { GitBranch } from '../../../../shared/types'
 
 interface Props {
@@ -26,6 +28,7 @@ const SAFE = /^[\w./-]+$/
  * inline first. The catalog is loaded when the picker opens, not on every refresh.
  */
 export function BranchPicker(p: Props): React.JSX.Element {
+  const { t, tf, tr, codeDir } = useTranslation()
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
@@ -63,12 +66,13 @@ export function BranchPicker(p: Props): React.JSX.Element {
   }
 
   return (
-    <div ref={root} className="scm-picker" role="dialog" aria-label="Switch branch">
+    <div ref={root} className="scm-picker" role="dialog" aria-label={t('scm.picker.label')}>
       <input
         ref={input}
         className="text-input scm-picker-input"
-        placeholder="Switch to a branch, or type a new name"
-        aria-label="Branch name"
+        dir={codeDir ? 'auto' : undefined}
+        placeholder={t('scm.picker.placeholder')}
+        aria-label={t('scm.picker.name')}
         value={q}
         disabled={p.busy}
         onChange={(e) => setQ(e.target.value)}
@@ -79,8 +83,8 @@ export function BranchPicker(p: Props): React.JSX.Element {
           else if (e.key === 'Enter') { e.preventDefault(); if (total > 0) pick(active) }
         }}
       />
-      <div className="scm-picker-list" role="listbox" aria-label="Branches">
-        {p.loading && p.branches.length === 0 && <div className="scm-picker-note muted small">Reading branches…</div>}
+      <div className="scm-picker-list" role="listbox" aria-label={t('scm.picker.list')}>
+        {p.loading && p.branches.length === 0 && <div className="scm-picker-note muted small">{t('scm.picker.reading')}</div>}
         {canCreate && (
           <div
             role="option"
@@ -90,15 +94,15 @@ export function BranchPicker(p: Props): React.JSX.Element {
             onClick={() => pick(0)}
           >
             <Icon name="plus" size={12} />
-            <span className="scm-picker-name">Create branch <strong>{query}</strong></span>
-            <span className="scm-picker-meta muted">from {p.current || 'HEAD'}</span>
+            <span className="scm-picker-name">{fill(t('scm.picker.create'), { branch: <strong dir={codeDir}>{query}</strong> })}</span>
+            <span className="scm-picker-meta muted">{tf('scm.picker.from', { branch: tr.ltr(p.current || 'HEAD') })}</span>
           </div>
         )}
         {rows.map((b, i) => {
           const idx = canCreate ? i + 1 : i
           const meta = b.remote
             ? `${b.remote}${b.ahead ? ` ↑${b.ahead}` : ''}${b.behind ? ` ↓${b.behind}` : ''}`
-            : 'no upstream'
+            : t('scm.head.noUpstream')
           return (
             <div
               key={b.name}
@@ -107,18 +111,18 @@ export function BranchPicker(p: Props): React.JSX.Element {
               className={`scm-picker-row${active === idx ? ' scm-picker-active' : ''}${b.current ? ' scm-picker-current' : ''}`}
               onMouseEnter={() => setActive(idx)}
               onClick={() => pick(idx)}
-              title={b.current ? `${b.name} — current branch` : `Switch to ${b.name}`}
+              title={tf(b.current ? 'scm.picker.current' : 'scm.picker.switchTo', { branch: tr.ltr(b.name) })}
             >
               <Icon name={b.current ? 'check' : 'git-branch'} size={12} />
-              <span className="scm-picker-name">{b.name}</span>
-              <span className="scm-picker-meta muted">{meta}</span>
+              <span className="scm-picker-name">{codeDir ? <bdi dir="ltr">{b.name}</bdi> : b.name}</span>
+              <span className="scm-picker-meta muted" dir={b.remote ? codeDir : undefined}>{meta}</span>
               {!b.current && confirmDelete !== b.name && (
                 <span className="scm-picker-acts">
                   <button
                     type="button"
                     className="scm-icon-btn"
-                    aria-label={`Merge ${b.name} into ${p.current}`}
-                    title={`Merge ${b.name} into ${p.current}`}
+                    aria-label={tf('scm.picker.merge', { branch: tr.ltr(b.name), current: tr.ltr(p.current) })}
+                    title={tf('scm.picker.merge', { branch: tr.ltr(b.name), current: tr.ltr(p.current) })}
                     disabled={p.busy}
                     onClick={(e) => { e.stopPropagation(); p.onMerge(b.name) }}
                   >
@@ -127,8 +131,8 @@ export function BranchPicker(p: Props): React.JSX.Element {
                   <button
                     type="button"
                     className="scm-icon-btn scm-icon-danger"
-                    aria-label={`Delete branch ${b.name}`}
-                    title={`Delete branch ${b.name}`}
+                    aria-label={tf('scm.picker.delete', { branch: tr.ltr(b.name) })}
+                    title={tf('scm.picker.delete', { branch: tr.ltr(b.name) })}
                     disabled={p.busy}
                     onClick={(e) => { e.stopPropagation(); setConfirmDelete(b.name) }}
                   >
@@ -138,9 +142,9 @@ export function BranchPicker(p: Props): React.JSX.Element {
               )}
               {confirmDelete === b.name && (
                 <span className="scm-picker-acts scm-picker-confirm" onClick={(e) => e.stopPropagation()}>
-                  <span className="small">Delete?</span>
-                  <button type="button" className="btn btn-sm btn-danger-ghost" onClick={() => { setConfirmDelete(null); p.onDelete(b.name) }}>Delete</button>
-                  <button type="button" className="btn btn-sm" onClick={() => setConfirmDelete(null)}>Keep</button>
+                  <span className="small">{t('scm.picker.confirm')}</span>
+                  <button type="button" className="btn btn-sm btn-danger-ghost" onClick={() => { setConfirmDelete(null); p.onDelete(b.name) }}>{t('scm.picker.confirmYes')}</button>
+                  <button type="button" className="btn btn-sm" onClick={() => setConfirmDelete(null)}>{t('scm.picker.keep')}</button>
                 </span>
               )}
             </div>
@@ -148,7 +152,7 @@ export function BranchPicker(p: Props): React.JSX.Element {
         })}
         {!p.loading && total === 0 && (
           <div className="scm-picker-note muted small">
-            {query ? (SAFE.test(query) ? 'No branch matches.' : 'Branch names use letters, digits, . / _ -') : 'No branches.'}
+            {query ? (SAFE.test(query) ? t('scm.picker.noMatch') : t('scm.picker.allowed')) : t('scm.picker.none')}
           </div>
         )}
       </div>

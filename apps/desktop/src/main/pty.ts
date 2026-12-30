@@ -2,6 +2,7 @@ import { homedir } from 'node:os'
 import { platform, env } from 'node:process'
 import type { WebContents } from 'electron'
 import type { IPty } from 'node-pty'
+import { inEnglish, type Said } from '../shared/say'
 
 /**
  * Real terminal sessions, backed by a pseudo-terminal.
@@ -49,14 +50,14 @@ function lib(): typeof import('node-pty') | null {
  *    `npm run rebuild:native` does fix. Worth naming, because that one IS actionable.
  */
 export function describeNoTerminal(missing: boolean, plat: string, loadError: string | null): string {
-  const stillWorks =
-    'Everything else works normally — the AI agent still runs commands for you, and Run preview still starts your app.'
-  if (missing) {
-    return plat === 'win32'
-      ? `The built-in terminal is not included in this Windows build. It relies on a component that has to be compiled on Windows, and this build was made on a Mac. ${stillWorks}`
-      : `The built-in terminal is not included in this build. ${stillWorks}`
-  }
-  return `The built-in terminal could not start on this machine. ${stillWorks}\n\nTechnical detail: ${loadError ?? 'node-pty failed to load'}\nA developer can usually fix this with: npm run rebuild:native`
+  return inEnglish(noTerminalNote(missing, plat, loadError))
+}
+
+/** The same answer as a language-neutral note, so the screen can say it in the chosen language. */
+function noTerminalNote(missing: boolean, plat: string, loadError: string | null): Said[] {
+  const still: Said[] = [{ code: '@tools.err.terminalStill' }]
+  if (missing) return [{ code: plat === 'win32' ? '@tools.err.noTerminalWin' : '@tools.err.noTerminal', vars: { still } }]
+  return [{ code: '@tools.err.terminalBroken', vars: { still, detail: loadError ?? 'node-pty failed to load', command: 'npm run rebuild:native' } }]
 }
 
 function unavailableReason(): string {
@@ -104,6 +105,7 @@ export interface StartResult {
   ok: boolean
   id?: number
   error?: string
+  said?: Said[]
 }
 
 /**
@@ -148,7 +150,7 @@ function sessionEnv(): Record<string, string> {
 
 export function startSession(cwd: string, cols: number, rows: number, send: (id: number, data: string) => void): StartResult {
   const pty = lib()
-  if (!pty) return { ok: false, error: unavailableReason() }
+  if (!pty) return { ok: false, error: unavailableReason(), said: noTerminalNote(ptyMissing, process.platform, ptyLoadError) }
   const shell = defaultShell()
   try {
     const proc = pty.spawn(shell, shellArgs(shell), {

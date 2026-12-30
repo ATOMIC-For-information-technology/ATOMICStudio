@@ -1,3 +1,5 @@
+import { EN, type Translator } from './say'
+
 /**
  * What may name a repository on a git server.
  *
@@ -22,11 +24,11 @@ export function validRepoName(name: string): boolean {
 }
 
 /** Why a name was rejected, in words a user can act on. Null when the name is fine. */
-export function repoNameError(name: string): string | null {
-  if (!name.trim()) return 'Give the repository a name.'
-  if (name.length > 64) return 'Use 64 characters or fewer.'
-  if (name === '.' || name === '..') return 'That name is reserved.'
-  if (name.endsWith('.lock')) return 'A name cannot end in .lock.'
-  if (!REPO_NAME_RE.test(name)) return 'Use letters, numbers, dot, dash or underscore only.'
+export function repoNameError(name: string, tr: Translator = EN): string | null {
+  if (!name.trim()) return tr.t('scm.name.missing')
+  if (name.length > 64) return tr.t('scm.name.long')
+  if (name === '.' || name === '..') return tr.t('scm.name.reserved')
+  if (name.endsWith('.lock')) return tr.t('scm.name.lock')
+  if (!REPO_NAME_RE.test(name)) return tr.t('scm.name.chars')
   return null
 }

@@ -9,6 +9,8 @@
  *  - "nothing unsaved here" is only ever said when git actually told us so
  *  - if the Trash isn't available, the button must say the deletion is permanent
  */
+import type { Speaker } from './speaker'
+
 export interface DeletePreviewInput {
   /** Project-relative path being deleted. */
   relPath: string
@@ -53,76 +55,100 @@ export interface DeletePreview {
   confirmLabel: string
 }
 
+/** A fixed sentence: the speaker's when one is given, else the English beside it. */
+const say = (tr: Speaker | undefined, key: string, english: string, vars?: Record<string, string | number>): string =>
+  tr ? (vars ? tr.tf(key, vars) : tr.t(key)) : english
+
+/** A counted phrase, in the right plural form for the language. */
+const sayN = (tr: Speaker | undefined, key: string, n: number, english: string, vars?: Record<string, string | number>): string =>
+  tr ? tr.tn(key, n, vars) : english
+
 const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`
 
-function sizeText(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${bytes} bytes`
+function sizeText(bytes: number, tr?: Speaker): string {
+  if (bytes >= 1024 * 1024) {
+    const n = (bytes / (1024 * 1024)).toFixed(1)
+    return say(tr, 'shell.del.mb', `${n} MB`, { n })
+  }
+  if (bytes >= 1024) {
+    const n = Math.round(bytes / 1024)
+    return say(tr, 'shell.del.kb', `${n} KB`, { n })
+  }
+  return say(tr, 'shell.del.bytes', `${bytes} bytes`, { n: bytes })
 }
 
-export function describeDeletion(i: DeletePreviewInput): DeletePreview {
+/** `tr` is the speaker for the chosen language; without one the fold answers in the English written here. */
+export function describeDeletion(i: DeletePreviewInput, tr?: Speaker): DeletePreview {
   const name = i.relPath.split('/').filter(Boolean).pop() || i.relPath
   const lines: string[] = []
+  const size = sizeText(i.bytes, tr)
+  const files = sayN(tr, 'shell.del.files', i.files, plural(i.files, 'file'))
 
   // --- what is about to go ---
   if (!i.isDir) {
-    lines.push(`This is one file (${sizeText(i.bytes)}).`)
+    lines.push(say(tr, 'shell.del.oneFile', `This is one file (${size}).`, { size }))
   } else if (i.countCapped) {
     // NEVER print a capped count as an exact total — and say the TRUE reason it is incomplete.
     if (i.capReason === 'unreadable') {
-      lines.push(`I couldn't look inside part of this folder, so there is more here than I can show you.`)
+      lines.push(say(tr, 'shell.del.unreadable', `I couldn't look inside part of this folder, so there is more here than I can show you.`))
     } else if (i.capReason === 'skipped-noise') {
-      lines.push(`This folder holds ${plural(i.files, 'file')} you can see (${sizeText(i.bytes)}), plus build and dependency folders I didn't count — those go too.`)
+      lines.push(
+        say(tr, 'shell.del.skippedNoise', `This folder holds ${files} you can see (${size}), plus build and dependency folders I didn't count — those go too.`, { files, size })
+      )
     } else {
-      lines.push(`This folder holds at least ${plural(i.files, 'file')} — it's big enough that I stopped counting.`)
+      lines.push(say(tr, 'shell.del.tooBig', `This folder holds at least ${files} — it's big enough that I stopped counting.`, { files }))
     }
   } else if (i.files === 0 && i.dirs === 0) {
-    lines.push('This folder is empty.')
+    lines.push(say(tr, 'shell.del.emptyFolder', 'This folder is empty.'))
   } else {
-    const parts = [plural(i.files, 'file')]
-    if (i.dirs > 0) parts.push(plural(i.dirs, 'folder'))
-    lines.push(`This folder holds ${parts.join(' and ')} (${sizeText(i.bytes)}).`)
+    const folders = i.dirs > 0 ? sayN(tr, 'shell.del.folders', i.dirs, plural(i.dirs, 'folder')) : ''
+    lines.push(
+      folders
+        ? say(tr, 'shell.del.holdsBoth', `This folder holds ${files} and ${folders} (${size}).`, { files, folders, size })
+        : say(tr, 'shell.del.holds', `This folder holds ${files} (${size}).`, { files, size })
+    )
   }
 
   // --- is any of it unbacked-up work? ---
   let unsaved = 0
   if (i.pathIgnored) {
     // Different from "unknown": we know FOR CERTAIN it was never backed up.
-    lines.push('This is on the project’s ignore list, so it has never been backed up — this is the only copy.')
+    lines.push(say(tr, 'shell.del.ignored', 'This is on the project’s ignore list, so it has never been backed up — this is the only copy.'))
   } else if (!i.gitKnown) {
     // We genuinely do not know. Say exactly that — never render a reassuring "0 never backed up".
     lines.push(
       i.noRepo
-        ? "I can't tell whether any of this is backed up — this project isn't set up for backups."
-        : "I can't tell whether any of this is backed up."
+        ? say(tr, 'shell.del.unknownNoRepo', "I can't tell whether any of this is backed up — this project isn't set up for backups.")
+        : say(tr, 'shell.del.unknown', "I can't tell whether any of this is backed up.")
     )
   } else {
     unsaved = i.neverBackedUp + i.changedNotBackedUp
     if (unsaved === 0) {
-      lines.push('All of it is already backed up, so it can be recovered later.')
+      lines.push(say(tr, 'shell.del.allBackedUp', 'All of it is already backed up, so it can be recovered later.'))
     } else {
-      const atLeast = i.backupCountsCapped ? 'at least ' : ''
+      const atLeast = (what: string): string => (i.backupCountsCapped ? say(tr, 'shell.del.atLeast', `at least ${what}`, { what }) : what)
       const bits: string[] = []
-      if (i.neverBackedUp > 0) bits.push(`${atLeast}${plural(i.neverBackedUp, 'file')} never backed up`)
-      if (i.changedNotBackedUp > 0) bits.push(`${atLeast}${plural(i.changedNotBackedUp, 'file')} changed since the last backup`)
-      lines.push(`${bits.join(' and ')} — that work exists ONLY here.`)
+      if (i.neverBackedUp > 0) bits.push(atLeast(sayN(tr, 'shell.del.never', i.neverBackedUp, `${plural(i.neverBackedUp, 'file')} never backed up`)))
+      if (i.changedNotBackedUp > 0) bits.push(atLeast(sayN(tr, 'shell.del.changed', i.changedNotBackedUp, `${plural(i.changedNotBackedUp, 'file')} changed since the last backup`)))
+      const what = bits.length === 2 ? say(tr, 'shell.del.and', bits.join(' and '), { a: bits[0], b: bits[1] }) : bits[0]
+      lines.push(say(tr, 'shell.del.onlyHere', `${what} — that work exists ONLY here.`, { what }))
     }
   }
 
   // --- how (and whether) it can be undone ---
-  const bin = i.trashName || 'Trash'
+  const rawBin = i.trashName || 'Trash'
+  const bin = say(tr, `shell.del.bin.${rawBin}`, rawBin)
   if (!i.trashAvailable) {
-    lines.push(`The ${bin} is not available for this location, so deleting here is permanent.`)
+    lines.push(say(tr, 'shell.del.noBin', `The ${bin} is not available for this location, so deleting here is permanent.`, { bin }))
   } else if (i.canRestoreWithUndo) {
     lines.push(
       i.isDir
-        ? `It goes to the ${bin}, and the ↩ Undo button in this app puts the whole folder back.`
-        : `It goes to the ${bin}, and the ↩ Undo button in this app brings it straight back.`
+        ? say(tr, 'shell.del.undoFolder', `It goes to the ${bin}, and the ↩ Undo button in this app puts the whole folder back.`, { bin })
+        : say(tr, 'shell.del.undoFile', `It goes to the ${bin}, and the ↩ Undo button in this app brings it straight back.`, { bin })
     )
   } else {
     // Too big / binary for the undo stack — still recoverable, just not by us. Name the real route.
-    lines.push(`It goes to the ${bin} — too much to undo inside the app, so restore it from there.`)
+    lines.push(say(tr, 'shell.del.noUndo', `It goes to the ${bin} — too much to undo inside the app, so restore it from there.`, { bin }))
   }
 
   // Red when it is genuinely unrecoverable-by-this-app: no Trash, or real unbacked-up work is at stake,
@@ -130,12 +156,13 @@ export function describeDeletion(i: DeletePreviewInput): DeletePreview {
   const blind = (!i.gitKnown || i.pathIgnored === true) && i.isDir
   const band: 'amber' | 'red' = !i.trashAvailable || unsaved > 0 || blind || i.pathIgnored === true ? 'red' : 'amber'
 
-  const what = i.isDir ? `the folder “${name}”` : `“${name}”`
+  const shown = tr ? tr.ltr(name) : name
+  const what = i.isDir ? say(tr, 'shell.del.theFolder', `the folder “${name}”`, { name: shown }) : say(tr, 'shell.del.theFile', `“${name}”`, { name: shown })
   const headline = !i.trashAvailable
-    ? `Permanently delete ${what}?`
+    ? say(tr, 'shell.del.askPermanent', `Permanently delete ${what}?`, { what })
     : unsaved > 0
-      ? `Delete ${what}? ${plural(unsaved, 'file')} here ${unsaved === 1 ? 'is' : 'are'} not backed up.`
-      : `Delete ${what}?`
+      ? sayN(tr, 'shell.del.askUnsaved', unsaved, `Delete ${what}? ${plural(unsaved, 'file')} here ${unsaved === 1 ? 'is' : 'are'} not backed up.`, { what })
+      : say(tr, 'shell.del.ask', `Delete ${what}?`, { what })
 
-  return { headline, lines, band, confirmLabel: i.trashAvailable ? `Move to ${bin}` : 'Delete permanently' }
+  return { headline, lines, band, confirmLabel: i.trashAvailable ? say(tr, 'shell.del.moveToBin', `Move to ${bin}`, { bin }) : say(tr, 'shell.del.permanent', 'Delete permanently') }
 }

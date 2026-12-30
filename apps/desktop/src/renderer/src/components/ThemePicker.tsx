@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icon'
+import { useTranslation } from '../i18n'
 import { applyTheme, currentTheme } from '../theme'
+import { speak } from '../../../shared/say'
 import { KIND_ORDER, kindLabel, type Theme, type ThemeKind } from '../../../shared/theme'
 
 interface Props {
@@ -27,6 +29,7 @@ type Row =
  * app.
  */
 export function ThemePicker({ onClose, onMsg }: Props): React.JSX.Element {
+  const { t, tf, tr, codeDir } = useTranslation()
   const [themes, setThemes] = useState<Theme[]>([])
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
@@ -57,22 +60,22 @@ export function ThemePicker({ onClose, onMsg }: Props): React.JSX.Element {
   /** Grouped exactly the way VS Code groups them: dark, light, then the two high-contrast families. */
   const rows = useMemo<Row[]>(() => {
     const q = query.trim().toLowerCase()
-    const matches = q ? themes.filter((t) => t.name.toLowerCase().includes(q) || t.publisher.toLowerCase().includes(q)) : themes
+    const matches = q ? themes.filter((x) => x.name.toLowerCase().includes(q) || x.publisher.toLowerCase().includes(q)) : themes
     const out: Row[] = []
     for (const kind of KIND_ORDER as ThemeKind[]) {
-      const inKind = matches.filter((t) => t.kind === kind)
+      const inKind = matches.filter((x) => x.kind === kind)
       if (inKind.length === 0) continue
-      out.push({ kind: 'group', label: kindLabel(kind), count: inKind.length })
+      out.push({ kind: 'group', label: kindLabel(kind, tr), count: inKind.length })
       for (const theme of inKind) out.push({ kind: 'theme', theme })
     }
     out.push({
       kind: 'action',
       id: 'install',
-      label: 'Install a colour theme from a file…',
-      detail: 'VS Code .json colour themes — colours only, nothing in one runs'
+      label: tr.t('settings.theme.install'),
+      detail: tr.t('settings.theme.installNote')
     })
     return out
-  }, [themes, query])
+  }, [themes, query, tr])
 
   /** Only themes and actions are selectable; the group headings are passed over by the arrow keys. */
   const selectable = useMemo(() => rows.map((r, i) => (r.kind === 'group' ? -1 : i)).filter((i) => i >= 0), [rows])
@@ -126,12 +129,12 @@ export function ThemePicker({ onClose, onMsg }: Props): React.JSX.Element {
       // the list afterwards is a second decision they never asked for.
       committed.current = true
       applyTheme(await window.studio.themeSet(res.theme.id))
-      onMsg('ok', `Installed and applied "${res.theme.name}".`)
+      onMsg('ok', tr.tf('settings.theme.installed', { name: tr.ltr(res.theme.name) }))
       onClose()
     } else if (res.error && res.error !== 'cancelled') {
-      onMsg('err', res.error)
+      onMsg('err', speak(tr, res.said, res.error))
     }
-  }, [refresh, onMsg, onClose])
+  }, [refresh, onMsg, onClose, tr])
 
   const commit = useCallback(
     async (row: Row | undefined) => {
@@ -148,14 +151,14 @@ export function ThemePicker({ onClose, onMsg }: Props): React.JSX.Element {
   const remove = useCallback(
     async (theme: Theme) => {
       const res = await window.studio.themeRemove(theme.id)
-      if (!res.ok) return onMsg('err', res.error ?? 'Could not remove that theme.')
-      onMsg('ok', `Removed "${theme.name}".`)
+      if (!res.ok) return onMsg('err', res.error ? speak(tr, res.said, res.error) : tr.t('settings.theme.notRemoved'))
+      onMsg('ok', tr.tf('settings.theme.removed', { name: tr.ltr(theme.name) }))
       // The removed theme may have been the one previewing, so repaint from the source of truth.
       opened.current = await window.studio.themeGet()
       applyTheme(opened.current)
       await refresh()
     },
-    [onMsg, refresh]
+    [onMsg, refresh, tr]
   )
 
   const activeId = rows[index]?.kind === 'group' ? undefined : `qp-row-${index}`
@@ -164,16 +167,17 @@ export function ThemePicker({ onClose, onMsg }: Props): React.JSX.Element {
     <div className="quickinput-backdrop" onMouseDown={onClose}>
       <div
         className="quickinput"
+        dir={codeDir ? 'rtl' : undefined}
         role="dialog"
         aria-modal="true"
-        aria-label="Colour theme"
+        aria-label={t('settings.theme.aria')}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="qp-title">Colour Theme</div>
+        <div className="qp-title">{t('settings.theme.title')}</div>
         <input
           ref={inputRef}
           className="qp-input"
-          placeholder="Select colour theme (Up/Down to preview)"
+          placeholder={t('settings.theme.placeholder')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           role="combobox"
@@ -197,7 +201,7 @@ export function ThemePicker({ onClose, onMsg }: Props): React.JSX.Element {
             }
           }}
         />
-        <div className="qp-list" id="qp-list" role="listbox" aria-label="Colour themes" ref={listRef}>
+        <div className="qp-list" id="qp-list" role="listbox" aria-label={t('settings.theme.listAria')} ref={listRef}>
           {rows.map((row, i) =>
             row.kind === 'group' ? (
               <div key={`g-${row.label}`} className="qp-group" role="presentation">
@@ -217,7 +221,7 @@ export function ThemePicker({ onClose, onMsg }: Props): React.JSX.Element {
                 <span className="qp-swatch qp-swatch-action">
                   <Icon name={busy ? 'clock' : 'download'} size={13} />
                 </span>
-                <span className="qp-label">{busy ? 'Choosing a file…' : row.label}</span>
+                <span className="qp-label">{busy ? t('settings.theme.choosing') : row.label}</span>
                 <span className="qp-detail">{row.detail}</span>
               </div>
             ) : (
@@ -231,10 +235,10 @@ export function ThemePicker({ onClose, onMsg }: Props): React.JSX.Element {
                 onClick={() => void commit(row)}
               >
                 <ThemeSwatch theme={row.theme} />
-                <span className="qp-label">{row.theme.name}</span>
+                <span className="qp-label">{tr.ltr(row.theme.name)}</span>
                 {row.theme.id === opened.current.id && (
                   <span className="qp-current">
-                    <Icon name="check" size={12} /> current
+                    <Icon name="check" size={12} /> {t('settings.theme.current')}
                   </span>
                 )}
                 <span className="qp-detail">{row.theme.publisher}</span>
@@ -242,8 +246,8 @@ export function ThemePicker({ onClose, onMsg }: Props): React.JSX.Element {
                   <button
                     type="button"
                     className="qp-remove"
-                    title={`Remove ${row.theme.name}`}
-                    aria-label={`Remove ${row.theme.name}`}
+                    title={tf('settings.theme.remove', { name: tr.ltr(row.theme.name) })}
+                    aria-label={tf('settings.theme.remove', { name: tr.ltr(row.theme.name) })}
                     onClick={(e) => {
                       e.stopPropagation()
                       void remove(row.theme)
@@ -255,10 +259,11 @@ export function ThemePicker({ onClose, onMsg }: Props): React.JSX.Element {
               </div>
             )
           )}
-          {rows.length === 1 && <div className="qp-empty muted">No theme matches “{query}”.</div>}
+          {rows.length === 1 && <div className="qp-empty muted">{tf('settings.theme.noMatch', { query })}</div>}
         </div>
         <div className="qp-foot">
-          <kbd>↑</kbd> <kbd>↓</kbd> preview · <kbd>↵</kbd> apply · <kbd>esc</kbd> keep {opened.current.name}
+          <kbd>↑</kbd> <kbd>↓</kbd> {t('settings.theme.preview')} · <kbd>↵</kbd> {t('settings.theme.apply')} · <kbd>esc</kbd>{' '}
+          {tf('settings.theme.keep', { name: tr.ltr(opened.current.name) })}
         </div>
       </div>
     </div>

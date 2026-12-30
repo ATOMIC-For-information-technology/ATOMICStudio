@@ -5,6 +5,8 @@ import { ExtensionRow } from './extension-row'
 import { ExtensionDetail } from './extension-detail'
 import { initialsFor, type ExtItem } from './types'
 import { applyTheme } from '../../theme'
+import { useTranslation } from '../../i18n'
+import { speak, type Said } from '../../../../shared/say'
 import type { ConnectorInfo, ExtensionManifest, RegistryEntry } from '../../../../shared/types'
 import type { Theme } from '../../../../shared/theme'
 
@@ -53,12 +55,15 @@ export function ExtensionsView({
   onOpenDetail,
   selectedKey
 }: Props): React.JSX.Element {
+  // `tr` changes only when the language does; its `t`/`tf` are safe in every dependency list below.
+  const { tr, codeDir } = useTranslation()
+  const { t, tf } = tr
   const [connectors, setConnectors] = useState<ConnectorInfo[]>([])
   const [installed, setInstalled] = useState<ExtensionManifest[]>([])
   const [themes, setThemes] = useState<Theme[]>([])
   const [activeThemeId, setActiveThemeId] = useState('')
   const [registry, setRegistry] = useState<RegistryEntry[] | null>(null)
-  const [registryError, setRegistryError] = useState('')
+  const [registryError, setRegistryError] = useState<{ error: string; said?: Said[] } | null>(null)
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState('')
   const [gitUrl, setGitUrl] = useState('')
@@ -68,7 +73,7 @@ export function ExtensionsView({
   const [inlineKey, setInlineKey] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
-    const [c, i, t, active] = await Promise.all([
+    const [c, i, th, active] = await Promise.all([
       window.studio.connectorList(),
       window.studio.extensionsList(),
       window.studio.themeList(),
@@ -76,7 +81,7 @@ export function ExtensionsView({
     ])
     setConnectors(c)
     setInstalled(i)
-    setThemes(t)
+    setThemes(th)
     setActiveThemeId(active.id)
   }, [])
 
@@ -99,40 +104,40 @@ export function ExtensionsView({
         key: `c:${c.id}`,
         id: c.id,
         name: c.name,
-        publisher: m?.id ?? c.source,
+        publisher: m?.id ?? t(`tools.ext.source.${c.source}`),
         version: m?.version ? `v${m.version}` : '',
-        description: m?.description ?? c.command,
+        description: m?.description ?? tr.ltr(c.command),
         kind: 'connector' as const,
         initials: initialsFor(c.name),
         state: c.blockedByAirGap
-          ? 'held back by Air-Gapped Mode'
+          ? t('tools.ext.state.airGap')
           : c.enabled
-            ? `${approved} of ${c.tools.length} tools approved`
-            : 'disabled',
+            ? tf('tools.ext.state.approved', { approved, total: c.tools.length })
+            : t('tools.ext.state.disabled'),
         tone: c.blockedByAirGap ? ('warn' as const) : c.enabled ? ('ok' as const) : ('neutral' as const),
         busy: busy === c.id,
         connector: c,
         manifest: m
       }
     })
-  }, [connectors, installed, busy])
+  }, [connectors, installed, busy, tr])
 
   const themeItems = useMemo<ExtItem[]>(
     () =>
-      themes.map((t) => ({
-        key: `t:${t.id}`,
-        id: t.id,
-        name: t.name,
-        publisher: t.publisher,
+      themes.map((th) => ({
+        key: `t:${th.id}`,
+        id: th.id,
+        name: th.name,
+        publisher: th.publisher,
         version: '',
-        description: `${t.kind.replace('hc-', 'high contrast ')} colour theme`,
+        description: t(`tools.ext.themeDesc.${th.kind}`),
         kind: 'theme' as const,
-        initials: initialsFor(t.name),
-        state: t.id === activeThemeId ? 'active' : t.source === 'built-in' ? 'built-in' : 'installed',
-        tone: t.id === activeThemeId ? ('ok' as const) : ('neutral' as const),
-        theme: t
+        initials: initialsFor(th.name),
+        state: t(th.id === activeThemeId ? 'tools.ext.state.active' : th.source === 'built-in' ? 'tools.ext.state.builtIn' : 'tools.ext.state.installed'),
+        tone: th.id === activeThemeId ? ('ok' as const) : ('neutral' as const),
+        theme: th
       })),
-    [themes, activeThemeId]
+    [themes, activeThemeId, tr]
   )
 
   const builtinItems = useMemo<ExtItem[]>(
@@ -140,70 +145,70 @@ export function ExtensionsView({
       {
         key: 'b:autocomplete',
         id: 'autocomplete',
-        name: 'Tab Autocomplete',
+        name: t('tools.ext.builtin.autocomplete.name'),
         publisher: 'ATOMIC',
         version: '',
-        description: 'Ghost-text code suggestions while you type.',
+        description: t('tools.ext.builtin.autocomplete.desc'),
         kind: 'builtin' as const,
         initials: 'TA',
-        state: autocompleteOn ? 'on' : 'off',
+        state: t(autocompleteOn ? 'tools.ext.state.on' : 'tools.ext.state.off'),
         tone: autocompleteOn ? ('ok' as const) : ('neutral' as const),
         toggle: { on: autocompleteOn, set: onAutocompleteChange }
       },
       {
         key: 'b:autofix',
         id: 'autofix',
-        name: 'Self-healing Auto-fix',
+        name: t('tools.ext.builtin.autofix.name'),
         publisher: 'ATOMIC',
         version: '',
-        description: 'Repairs preview errors caused by an AI edit, without being asked.',
+        description: t('tools.ext.builtin.autofix.desc'),
         kind: 'builtin' as const,
         initials: 'SA',
-        state: autoFixOn ? 'on' : 'off',
+        state: t(autoFixOn ? 'tools.ext.state.on' : 'tools.ext.state.off'),
         tone: autoFixOn ? ('ok' as const) : ('neutral' as const),
         toggle: { on: autoFixOn, set: onAutoFixChange }
       },
       {
         key: 'b:airgap',
         id: 'airgap',
-        name: 'Air-Gapped Mode',
+        name: t('tools.ext.builtin.airgap.name'),
         publisher: 'ATOMIC',
         version: '',
-        description: 'Blocks all outbound AI traffic and uses only the local model.',
+        description: t('tools.ext.builtin.airgap.desc'),
         kind: 'builtin' as const,
         initials: 'AG',
-        state: airGapped ? 'blocking outbound AI' : 'off',
+        state: t(airGapped ? 'tools.ext.state.blocking' : 'tools.ext.state.off'),
         tone: airGapped ? ('warn' as const) : ('neutral' as const),
         toggle: { on: airGapped, set: () => onToggleAirGap() }
       },
       {
         key: 'b:index',
         id: 'index',
-        name: 'AI Project Index',
+        name: t('tools.ext.builtin.index.name'),
         publisher: 'ATOMIC',
         version: '',
-        description: 'The background code map behind Search Everywhere and the agent.',
+        description: t('tools.ext.builtin.index.desc'),
         kind: 'builtin' as const,
         initials: 'PI',
-        state: 'always on',
+        state: t('tools.ext.state.alwaysOn'),
         tone: 'neutral' as const,
         toggle: { on: true, core: true, set: () => {} }
       },
       {
         key: 'b:click',
         id: 'clicktoedit',
-        name: 'Click-to-edit',
+        name: t('tools.ext.builtin.clicktoedit.name'),
         publisher: 'ATOMIC',
         version: '',
-        description: 'Select an element in the live preview and edit the code behind it.',
+        description: t('tools.ext.builtin.clicktoedit.desc'),
         kind: 'builtin' as const,
         initials: 'CE',
-        state: 'always on',
+        state: t('tools.ext.state.alwaysOn'),
         tone: 'neutral' as const,
         toggle: { on: true, core: true, set: () => {} }
       }
     ],
-    [autocompleteOn, autoFixOn, airGapped, onAutocompleteChange, onAutoFixChange, onToggleAirGap]
+    [autocompleteOn, autoFixOn, airGapped, onAutocompleteChange, onAutoFixChange, onToggleAirGap, tr]
   )
 
   const registryItems = useMemo<ExtItem[]>(
@@ -219,11 +224,11 @@ export function ExtensionsView({
           description: e.description,
           kind: 'registry' as const,
           initials: initialsFor(e.name),
-          state: 'not installed',
+          state: t('tools.ext.state.notInstalled'),
           tone: 'neutral' as const,
           registry: e
         })),
-    [registry]
+    [registry, tr]
   )
 
   /**
@@ -277,13 +282,13 @@ export function ExtensionsView({
       setBusy(item.id)
       const res = await window.studio.connectorSetEnabled(item.id, on)
       setBusy('')
-      if (!res.ok) onMsg('err', res.error ?? `Could not start ${item.name}.`)
+      if (!res.ok) onMsg('err', speak(tr, res.said, res.error ?? tf('tools.ext.startFailed', { name: tr.ltr(item.name) })))
       else if (on) {
-        onMsg('ok', `${item.name} started — ${res.tools?.length ?? 0} tools found. Approve the ones the AI may use.`)
+        onMsg('ok', tf('tools.ext.started', { name: tr.ltr(item.name), n: res.tools?.length ?? 0 }))
       }
       await refresh()
     },
-    [onMsg, refresh]
+    [onMsg, refresh, tr]
   )
 
   const uninstall = useCallback(
@@ -294,12 +299,12 @@ export function ExtensionsView({
       // so "uninstall" never leaves a live process behind a row that no longer exists.
       await window.studio.connectorRemove(item.id)
       setBusy('')
-      onMsg(res.ok ? 'ok' : 'err', res.ok ? `Removed ${item.name}.` : (res.error ?? `Removed ${item.name}.`))
+      onMsg(res.ok ? 'ok' : 'err', res.ok ? tf('tools.ext.removed', { name: tr.ltr(item.name) }) : speak(tr, res.said, res.error ?? tf('tools.ext.removed', { name: tr.ltr(item.name) })))
       if (onOpenDetail) onOpenDetail(null)
       setInlineKey(null)
       await refresh()
     },
-    [onMsg, onOpenDetail, refresh]
+    [onMsg, onOpenDetail, refresh, tr]
   )
 
   const approveTool = useCallback(
@@ -322,10 +327,10 @@ export function ExtensionsView({
     setBusy('folder')
     const res = await window.studio.extensionInstallFolder()
     setBusy('')
-    if (res.ok && res.manifest) onMsg('ok', `Installed ${res.manifest.name}. It stays off until you turn it on.`)
-    else if (res.error && res.error !== 'cancelled') onMsg('err', res.error)
+    if (res.ok && res.manifest) onMsg('ok', tf('tools.ext.installedToast', { name: tr.ltr(res.manifest.name) }))
+    else if (res.error && res.error !== 'cancelled') onMsg('err', speak(tr, res.said, res.error))
     await refresh()
-  }, [onMsg, refresh])
+  }, [onMsg, refresh, tr])
 
   const installGit = useCallback(async () => {
     const url = confirmUrl
@@ -335,10 +340,10 @@ export function ExtensionsView({
     setBusy('')
     if (res.ok && res.manifest) {
       setGitUrl('')
-      onMsg('ok', `Installed ${res.manifest.name}. It stays off until you turn it on.`)
-    } else if (res.error) onMsg('err', res.error)
+      onMsg('ok', tf('tools.ext.installedToast', { name: tr.ltr(res.manifest.name) }))
+    } else if (res.error) onMsg('err', speak(tr, res.said, res.error))
     await refresh()
-  }, [confirmUrl, onMsg, refresh])
+  }, [confirmUrl, onMsg, refresh, tr])
 
   const installTheme = useCallback(async () => {
     setBusy('theme')
@@ -346,17 +351,17 @@ export function ExtensionsView({
     setBusy('')
     if (res.ok && res.theme) {
       applyTheme(await window.studio.themeSet(res.theme.id))
-      onMsg('ok', `Installed and applied "${res.theme.name}".`)
-    } else if (res.error && res.error !== 'cancelled') onMsg('err', res.error)
+      onMsg('ok', tf('tools.ext.themeInstalled', { name: tr.ltr(res.theme.name) }))
+    } else if (res.error && res.error !== 'cancelled') onMsg('err', speak(tr, res.said, res.error))
     await refresh()
-  }, [onMsg, refresh])
+  }, [onMsg, refresh, tr])
 
   const loadRegistry = useCallback(async () => {
     setBusy('registry')
     const res = await window.studio.extensionRegistry()
     setBusy('')
     setRegistry(res.entries)
-    setRegistryError(res.ok ? '' : (res.error ?? 'Could not reach the registry.'))
+    setRegistryError(res.ok ? null : res.error !== undefined ? { error: res.error, said: res.said } : { error: 'Could not reach the registry.', said: [{ code: '@tools.ext.registryFailed' }] })
   }, [])
 
   const shownConnectors = match(connectorItems)
@@ -367,7 +372,7 @@ export function ExtensionsView({
     shownConnectors.length + shownThemes.length + shownBuiltins.length + shownRegistry.length === 0
 
   return (
-    <div className="ext-view">
+    <div className="ext-view" dir={codeDir ? 'rtl' : undefined}>
       <div className="ext-search">
         <span className="ext-search-icon" aria-hidden="true">
           <Icon name="search" size={13} />
@@ -375,8 +380,8 @@ export function ExtensionsView({
         <input
           className="text-input"
           type="search"
-          placeholder="Search extensions and themes"
-          aria-label="Search extensions and themes"
+          placeholder={t('tools.ext.search')}
+          aria-label={t('tools.ext.search')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -385,8 +390,8 @@ export function ExtensionsView({
           className="ext-more"
           aria-expanded={showInstall}
           onClick={() => setShowInstall((v) => !v)}
-          title="Install from a folder, a GitHub link, or a theme file"
-          aria-label="Install options"
+          title={t('tools.ext.installFrom')}
+          aria-label={t('tools.ext.installOptions')}
         >
           <Icon name="plus" size={13} />
         </button>
@@ -395,16 +400,17 @@ export function ExtensionsView({
       {showInstall && (
         <div className="ext-install">
           <button className="btn btn-sm" disabled={busy === 'folder'} onClick={() => void installFolder()}>
-            {busy === 'folder' ? 'Installing…' : 'From a folder…'}
+            {t(busy === 'folder' ? 'tools.ext.installing' : 'tools.ext.fromFolder')}
           </button>
           <button className="btn btn-sm" disabled={busy === 'theme'} onClick={() => void installTheme()}>
-            {busy === 'theme' ? 'Reading…' : 'Colour theme file…'}
+            {t(busy === 'theme' ? 'tools.ext.reading' : 'tools.ext.themeFile')}
           </button>
           <div className="ext-install-git">
             <input
               className="text-input"
               placeholder="https://github.com/owner/repo"
-              aria-label="GitHub repository to install from"
+              aria-label={t('tools.ext.gitAria')}
+              dir={codeDir}
               value={gitUrl}
               onChange={(e) => setGitUrl(e.target.value)}
             />
@@ -413,12 +419,12 @@ export function ExtensionsView({
               disabled={!gitUrl.trim() || busy === 'git' || airGapped}
               onClick={() => setConfirmUrl(gitUrl.trim())}
             >
-              {busy === 'git' ? 'Installing…' : 'Install'}
+              {t(busy === 'git' ? 'tools.ext.installing' : 'tools.ext.install')}
             </button>
           </div>
           {airGapped && (
             <p className="muted small">
-              <Icon name="lock" size={11} /> Air-Gapped Mode is on, so nothing is downloaded and connectors stay off.
+              <Icon name="lock" size={11} /> {t('tools.ext.airGapNote')}
             </p>
           )}
         </div>
@@ -426,32 +432,31 @@ export function ExtensionsView({
 
       {confirmUrl && (
         <div className="error-box install-confirm">
-          <div className="dp-headline">This runs someone else's code on your computer.</div>
+          <div className="dp-headline">{t('tools.ext.confirmHead')}</div>
           <div className="dp-line">
-            {confirmUrl} will be downloaded and can read and change your files, exactly like any program you install.
-            Only continue if you trust whoever wrote it.
+            {tf('tools.ext.confirmBody', { url: tr.ltr(confirmUrl) })}
           </div>
           <div className="dp-actions">
             <button className="btn btn-sm btn-danger" onClick={() => void installGit()}>
-              I trust it — install
+              {t('tools.ext.confirmYes')}
             </button>
             <button className="btn btn-sm" onClick={() => setConfirmUrl('')}>
-              Cancel
+              {t('tools.ext.cancel')}
             </button>
           </div>
         </div>
       )}
 
-      <div className="ext-sections" role="listbox" aria-label="Extensions">
+      <div className="ext-sections" role="listbox" aria-label={t('tools.ext.list')}>
         <SidebarSection
-          title="Installed"
+          title={t('tools.ext.sections.installed')}
           open={open.installed}
           onToggle={() => toggleSection('installed')}
           count={shownConnectors.length || undefined}
         >
           {shownConnectors.length === 0 ? (
             <p className="ext-empty muted small">
-              No connectors installed. A connector gives the AI extra tools — your database, GitHub, a design file.
+              {t('tools.ext.noConnectors')}
             </p>
           ) : (
             shownConnectors.map((item) => (
@@ -461,7 +466,7 @@ export function ExtensionsView({
                 selected={(selectedKey ?? inlineKey) === item.key}
                 onSelect={() => select(item)}
                 action={{
-                  label: item.connector?.enabled ? 'Disable' : 'Enable',
+                  label: t(item.connector?.enabled ? 'tools.ext.disable' : 'tools.ext.enable'),
                   onRun: () => void setEnabled(item, !item.connector?.enabled),
                   disabled: airGapped
                 }}
@@ -471,7 +476,7 @@ export function ExtensionsView({
         </SidebarSection>
 
         <SidebarSection
-          title="Themes"
+          title={t('tools.ext.sections.themes')}
           open={open.themes}
           onToggle={() => toggleSection('themes')}
           count={shownThemes.length}
@@ -485,14 +490,14 @@ export function ExtensionsView({
               action={
                 item.id === activeThemeId
                   ? undefined
-                  : { label: 'Apply', onRun: () => void setThemeById(item.id) }
+                  : { label: t('tools.ext.apply'), onRun: () => void setThemeById(item.id) }
               }
             />
           ))}
         </SidebarSection>
 
         <SidebarSection
-          title="Built in"
+          title={t('tools.ext.sections.builtin')}
           open={open.builtin}
           onToggle={() => toggleSection('builtin')}
           count={shownBuiltins.length}
@@ -508,25 +513,25 @@ export function ExtensionsView({
         </SidebarSection>
 
         <SidebarSection
-          title="Recommended"
+          title={t('tools.ext.sections.recommended')}
           open={open.recommended}
           onToggle={() => toggleSection('recommended')}
           count={registry ? shownRegistry.length : undefined}
         >
           <p className="ext-empty muted small">
-            A short list ATOMIC checks and publishes — not an open store.
+            {t('tools.ext.registryNote')}
           </p>
           {registry === null ? (
             <div className="ext-empty">
               <button className="btn btn-sm" disabled={busy === 'registry' || airGapped} onClick={() => void loadRegistry()}>
-                {busy === 'registry' ? 'Loading…' : 'Browse the registry'}
+                {t(busy === 'registry' ? 'tools.ext.loading' : 'tools.ext.browse')}
               </button>
             </div>
           ) : (
             <>
-              {registryError && <p className="ext-empty muted small">{registryError}</p>}
-              {shownRegistry.length === 0 && !registryError && (
-                <p className="ext-empty muted small">Everything on the list is already installed.</p>
+              {registryError?.error && <p className="ext-empty muted small">{speak(tr, registryError.said, registryError.error)}</p>}
+              {shownRegistry.length === 0 && !registryError?.error && (
+                <p className="ext-empty muted small">{t('tools.ext.allInstalled')}</p>
               )}
               {shownRegistry.map((item) => (
                 <ExtensionRow
@@ -535,7 +540,7 @@ export function ExtensionsView({
                   selected={(selectedKey ?? inlineKey) === item.key}
                   onSelect={() => select(item)}
                   action={{
-                    label: 'Install',
+                    label: t('tools.ext.install'),
                     onRun: () => setConfirmUrl(item.registry?.repo ?? ''),
                     disabled: airGapped || !item.registry?.repo
                   }}
@@ -545,7 +550,7 @@ export function ExtensionsView({
           )}
         </SidebarSection>
 
-        {nothing && <p className="ext-empty muted small">Nothing matches “{query}”.</p>}
+        {nothing && <p className="ext-empty muted small">{tf('tools.ext.noMatch', { query })}</p>}
       </div>
 
       {inlineDetail && (

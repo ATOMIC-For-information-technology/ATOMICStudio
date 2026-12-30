@@ -14,8 +14,8 @@ export function diffLines(before: string, after: string): DiffLine[] {
 
   if (a.length > MAX_DIFF_LINES || b.length > MAX_DIFF_LINES) {
     return [
-      { kind: 'del', text: `(entire file replaced — ${a.length} lines before)` },
-      { kind: 'add', text: `(entire file replaced — ${b.length} lines after)` }
+      { kind: 'del', text: `(entire file replaced — ${a.length} lines before)`, said: [{ code: '@scm.diffText.replacedBefore', vars: { n: a.length } }] },
+      { kind: 'add', text: `(entire file replaced — ${b.length} lines after)`, said: [{ code: '@scm.diffText.replacedAfter', vars: { n: b.length } }] }
     ]
   }
 
@@ -52,6 +52,8 @@ export function diffLines(before: string, after: string): DiffLine[] {
  * Collapse long unchanged stretches for display: keep `context` lines around
  * each change, replace the rest with a fold marker.
  */
+const foldLine = (n: number): DiffLine => ({ kind: 'fold', text: `… ${n} unchanged line${n === 1 ? '' : 's'} …`, said: [{ code: '@scm.diffText.unchanged', vars: { n } }] })
+
 export function foldContext(lines: DiffLine[], context = 2): DiffLine[] {
   const keep = new Array<boolean>(lines.length).fill(false)
   lines.forEach((l, idx) => {
@@ -64,7 +66,7 @@ export function foldContext(lines: DiffLine[], context = 2): DiffLine[] {
   for (let idx = 0; idx < lines.length; idx++) {
     if (keep[idx]) {
       if (folded > 0) {
-        out.push({ kind: 'fold', text: `… ${folded} unchanged line${folded === 1 ? '' : 's'} …` })
+        out.push(foldLine(folded))
         folded = 0
       }
       out.push(lines[idx])
@@ -72,7 +74,7 @@ export function foldContext(lines: DiffLine[], context = 2): DiffLine[] {
       folded++
     }
   }
-  if (folded > 0) out.push({ kind: 'fold', text: `… ${folded} unchanged line${folded === 1 ? '' : 's'} …` })
+  if (folded > 0) out.push(foldLine(folded))
   return out
 }
 

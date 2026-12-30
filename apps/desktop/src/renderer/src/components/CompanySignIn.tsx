@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Icon } from './Icon'
+import { useTranslation } from '../i18n'
 import { describeRole } from '../../../shared/roles'
+import { speak } from '../../../shared/say'
 import type { DeviceLoginPrompt, IdentityStatus } from '../../../shared/types'
 
 /**
@@ -17,6 +19,8 @@ import type { DeviceLoginPrompt, IdentityStatus } from '../../../shared/types'
  * ever meet a window whose address bar they can check. `main/identity.ts` explains the rest.
  */
 export function CompanySignIn({ onMsg }: { onMsg: (type: 'ok' | 'err', text: string) => void }): React.JSX.Element {
+  const { t, tf, tr, locale, codeDir } = useTranslation()
+  const rtl = codeDir ? 'rtl' : undefined
   const [status, setStatus] = useState<IdentityStatus | null>(null)
   const [prompt, setPrompt] = useState<DeviceLoginPrompt | null>(null)
   const [waiting, setWaiting] = useState(false)
@@ -32,7 +36,7 @@ export function CompanySignIn({ onMsg }: { onMsg: (type: 'ok' | 'err', text: str
     setPrompt(null)
     const p = await window.studio.identityBeginLogin()
     if (!p.ok) {
-      onMsg('err', p.error ?? 'Sign-in could not be started.')
+      onMsg('err', p.error ? speak(tr, p.said, p.error) : tr.t('settings.signin.notStarted'))
       return
     }
     setPrompt(p)
@@ -45,72 +49,69 @@ export function CompanySignIn({ onMsg }: { onMsg: (type: 'ok' | 'err', text: str
     const res = await window.studio.identityCompleteLogin()
     setWaiting(false)
     setPrompt(null)
-    if (res.ok && res.identity) onMsg('ok', `Signed in as ${res.identity.display}.`)
-    else onMsg('err', res.error ?? 'Sign-in did not complete.')
+    if (res.ok && res.identity) onMsg('ok', tr.tf('settings.signin.signedInAs', { name: tr.ltr(res.identity.display) }))
+    else onMsg('err', res.error ? speak(tr, res.said, res.error) : tr.t('settings.signin.notCompleted'))
     setStatus(await window.studio.identityStatus())
-  }, [onMsg])
+  }, [onMsg, tr])
 
   const signOut = useCallback(async () => {
     setStatus(await window.studio.identityLogout())
-    onMsg('ok', 'Signed out of the company server.')
-  }, [onMsg])
+    onMsg('ok', tr.t('settings.signin.signedOut'))
+  }, [onMsg, tr])
 
-  if (!status) return <div className="settings-section"><p className="muted small">Checking…</p></div>
+  if (!status) return <div className="settings-section" dir={rtl}><p className="muted small">{t('settings.signin.checking')}</p></div>
 
   const who = status.identity
-  const role = who ? describeRole(who.role) : null
+  const role = who ? describeRole(who.role, tr) : null
 
   return (
-    <div className="settings-section">
-      <p className="muted small">
-        Your company runs its own sign-in. Studio never sees your password — you finish in your own
-        browser, and this machine keeps a pass that expires.
-      </p>
+    <div className="settings-section" dir={rtl}>
+      <p className="muted small">{t('settings.signin.intro')}</p>
 
       {who && role ? (
         <>
           <div className="key-row">
             <span className="key-label">
-              Signed in <b className="key-ok"><Icon name="check" size={11} /></b>
+              {t('settings.signin.signedIn')} <b className="key-ok"><Icon name="check" size={11} /></b>
             </span>
             <span className="signin-who">
               {who.display} <span className="signin-role">{role.title}</span>
             </span>
-            <button className="btn btn-sm" onClick={() => void signOut()}>Sign out</button>
+            <button className="btn btn-sm" onClick={() => void signOut()}>{t('settings.signin.signOut')}</button>
           </div>
           <p className="muted small">{role.tagline}</p>
           <ul className="signin-caps">
             {role.bullets.map((b) => <li key={b}>{b}</li>)}
           </ul>
           <p className="muted small">
-            Your access pass expires at{' '}
-            {new Date(who.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Studio
-            renews it quietly while you work.
+            {tf('settings.signin.expires', {
+              time: new Date(who.expiresAt).toLocaleTimeString(locale === 'ar' ? 'ar-u-nu-latn' : [], { hour: '2-digit', minute: '2-digit' })
+            })}
           </p>
         </>
       ) : prompt?.ok ? (
         <div className="signin-code-box">
-          <p className="small">Enter this code in the browser window that just opened:</p>
-          <div className="signin-code" aria-label="Your sign-in code">{prompt.userCode}</div>
+          <p className="small">{t('settings.signin.enterCode')}</p>
+          <div className="signin-code" dir={codeDir} aria-label={t('settings.signin.codeAria')}>{prompt.userCode}</div>
           <p className="muted small">
-            {prompt.verificationUri}
-            {waiting && ' — waiting for you to finish…'}
+            {tr.ltr(prompt.verificationUri ?? '')}
+            {waiting && t('settings.signin.waiting')}
           </p>
           <button className="btn btn-sm" onClick={() => void window.studio.openExternal(prompt.verificationUriComplete ?? prompt.verificationUri!)}>
-            Open the page again
+            {t('settings.signin.openAgain')}
           </button>
         </div>
       ) : (
         <div className="key-row">
-          <span className="key-label">Not signed in</span>
-          <span className="muted small">You need to sign in to open company projects.</span>
+          <span className="key-label">{t('settings.signin.notSignedIn')}</span>
+          <span className="muted small">{t('settings.signin.needed')}</span>
           <button className="btn btn-sm btn-primary" onClick={() => void signIn()} disabled={waiting}>
-            {waiting ? 'Signing in…' : 'Sign in'}
+            {waiting ? t('settings.signin.signingIn') : t('settings.signin.signIn')}
           </button>
         </div>
       )}
 
-      {status.error && <p className="signin-error small">{status.error}</p>}
+      {status.error && <p className="signin-error small">{speak(tr, status.said, status.error)}</p>}
     </div>
   )
 }

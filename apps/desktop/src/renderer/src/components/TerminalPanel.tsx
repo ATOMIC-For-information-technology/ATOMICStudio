@@ -3,6 +3,8 @@ import type { Terminal } from '@xterm/xterm'
 import { Icon } from './Icon'
 import { XtermView } from './XtermView'
 import { Menu, type MenuEntry } from './git-panel'
+import { useTranslation } from '../i18n'
+import { speak, type Said } from '../../../shared/say'
 
 interface Props {
   projectPath: string
@@ -13,10 +15,13 @@ interface Props {
 
 interface TermTab {
   id: number
-  name: string
+  /** Its place in the list — "Terminal 2". The words around the number are chosen when it is drawn. */
+  n: number
   /** PTY session id in the main process; null until it starts (or if it failed to). */
   ptyId: number | null
   error: string | null
+  /** The app's own reason, sayable in either language. Absent when the reason is the system's. */
+  said?: Said[]
 }
 
 let nextTabId = 1
@@ -48,7 +53,8 @@ const MAX_TRANSCRIPT = 200_000
  * tab switch.
  */
 export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props): React.JSX.Element {
-  const [tabs, setTabs] = useState<TermTab[]>([{ id: nextTabId++, name: 'Terminal 1', ptyId: null, error: null }])
+  const { t, tf, tr, codeDir } = useTranslation()
+  const [tabs, setTabs] = useState<TermTab[]>([{ id: nextTabId++, n: 1, ptyId: null, error: null }])
   const [active, setActive] = useState(tabs[0].id)
   const [dockerInfo, setDockerInfo] = useState<{ composeFile: string | null; available: boolean }>({ composeFile: null, available: false })
   const [dockerBusy, setDockerBusy] = useState(false)
@@ -115,13 +121,15 @@ export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props):
       if (!res.ok || res.id == null) {
         // Say what's wrong inside the terminal rather than leaving a dead black box.
         term.write(`\r\n\x1b[31m${res.error ?? 'Could not start a terminal session.'}\x1b[0m\r\n`)
-        setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, error: res.error ?? 'unavailable' } : t)))
+        setTabs((prev) =>
+          prev.map((x) => (x.id === tabId ? { ...x, error: res.error ?? 'unavailable', said: res.said ?? (res.error ? undefined : [{ code: '@tools.terminal.startFailed' }]) } : x))
+        )
         return
       }
       ptyId = res.id
       SESSION_TERMS.set(ptyId, term)
       sessionOf.current.set(tabId, ptyId)
-      setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, ptyId } : t)))
+      setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, ptyId } : x)))
       const back = await window.studio.ptyScrollback(ptyId)
       if (back) term.write(back)
       // Anything typed while the shell was starting, delivered in order.
@@ -136,12 +144,12 @@ export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props):
       /* Named by position, not by the module-level id counter: that counter only ever grows, so a
          long session produced "Terminal 139" as somebody's second tab. The id stays unique and
          internal; the NAME is what the user reads. */
-      const used = new Set(prev.map((t) => t.name))
+      const used = new Set(prev.map((x) => x.n))
       let n = 1
-      while (used.has(`Terminal ${n}`)) n++
-      const t: TermTab = { id: nextTabId++, name: `Terminal ${n}`, ptyId: null, error: null }
-      setActive(t.id)
-      return [...prev, t]
+      while (used.has(n)) n++
+      const added: TermTab = { id: nextTabId++, n, ptyId: null, error: null }
+      setActive(added.id)
+      return [...prev, added]
     })
   }, [])
 
@@ -149,14 +157,14 @@ export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props):
     (id: number) => {
       setTabs((prev) => {
         if (prev.length === 1) return prev
-        const closing = prev.find((t) => t.id === id)
+        const closing = prev.find((x) => x.id === id)
         if (closing?.ptyId != null) {
           void window.studio.ptyKill(closing.ptyId)
           SESSION_TERMS.delete(closing.ptyId)
           SESSION_TEXT.delete(closing.ptyId)
         }
         sessionOf.current.delete(id)
-        const next = prev.filter((t) => t.id !== id)
+        const next = prev.filter((x) => x.id !== id)
         if (active === id) setActive(next[next.length - 1].id)
         return next
       })
@@ -179,7 +187,7 @@ export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props):
       SESSION_TEXT.delete(ptyId)
     }
     sessionOf.current.clear()
-    const fresh: TermTab = { id: nextTabId++, name: 'Terminal 1', ptyId: null, error: null }
+    const fresh: TermTab = { id: nextTabId++, n: 1, ptyId: null, error: null }
     setTabs([fresh])
     setActive(fresh.id)
   }, [])
@@ -192,23 +200,25 @@ export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props):
       const res = await window.studio.dockerCompose(projectPath, action)
       setDockerBusy(false)
       if (!res.ok && ptyId != null) append(ptyId, `${res.output}\r\n`)
+      // The terminal keeps its English line; on the Arabic screen our own reason is also said beside it.
+      if (!res.ok && res.said && tr.locale === 'ar') onMsg('err', speak(tr, res.said, res.output))
     },
-    [projectPath, append, activeSession]
+    [projectPath, append, activeSession, tr, onMsg]
   )
 
   const explain = useCallback(async () => {
     const ptyId = activeSession()
     const text = ptyId != null ? SESSION_TEXT.get(ptyId) ?? '' : ''
     if (!text.trim()) {
-      onMsg('err', 'Run a command first, then I can explain the output.')
+      onMsg('err', tr.t('tools.terminal.runFirst'))
       return
     }
     setExplaining(true)
     const res = await window.studio.explainOutput(text, providerId, model.trim() || undefined)
     setExplaining(false)
     if (res.ok && res.text) setExplainText(res.text)
-    else onMsg('err', res.error ?? 'Could not explain the output.')
-  }, [providerId, model, onMsg, activeSession])
+    else onMsg('err', res.error ?? tr.t('tools.terminal.explainFailed'))
+  }, [providerId, model, onMsg, activeSession, tr])
 
   /* "Clear Terminal" from the menu. Clears xterm's buffer AND sends the shell a Ctrl-L, so the
      prompt is redrawn at the top exactly as it would be in Terminal.app — clearing only our side
@@ -247,11 +257,14 @@ export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props):
      Deliberately NOT copied from the reference: the profile chevron (this app has no shell
      profiles), the split control (no split panes), and a second close button (the panel header
      already carries one). A control that cannot do anything is worse than a missing one. */
+  const nameOf = (x: TermTab): string => tf('tools.terminal.tab', { n: x.n })
+  const errorOf = (x: TermTab): string => speak(tr, x.said, x.error ?? '')
+  const current = tabs.find((x) => x.id === active)
   const moreEntries: MenuEntry[] = [
-    { id: 'new', label: 'New Terminal', icon: 'plus' },
-    { id: 'clear', label: 'Clear Terminal', icon: 'ban' },
-    { id: 'kill', label: `Close ${tabs.find((t) => t.id === active)?.name ?? 'Terminal'}`, icon: 'trash', section: true, disabled: tabs.length === 1, hint: tabs.length === 1 ? 'the last one stays open' : undefined },
-    { id: 'killall', label: 'Kill All Terminals', icon: 'trash', danger: true, hint: 'opens a fresh one' }
+    { id: 'new', label: t('tools.terminal.newTab'), icon: 'plus' },
+    { id: 'clear', label: t('tools.terminal.clear'), icon: 'ban' },
+    { id: 'kill', label: tf('tools.terminal.close', { name: current ? nameOf(current) : t('tools.terminal.any') }), icon: 'trash', section: true, disabled: tabs.length === 1, hint: tabs.length === 1 ? t('tools.terminal.lastOne') : undefined },
+    { id: 'killall', label: t('tools.terminal.killAll'), icon: 'trash', danger: true, hint: t('tools.terminal.killAllHint') }
   ]
 
   return (
@@ -259,15 +272,15 @@ export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props):
       <div className="term-body">
         <div className="term-main">
           <div className="term-toolbar">
-            <button className="btn btn-sm" onClick={explain} disabled={explaining} title="Explain the output / errors in plain English">
-              {explaining ? 'Reading…' : <><Icon name="sparkle" size={11} /> Explain</>}
+            <button className="btn btn-sm" onClick={explain} disabled={explaining} title={t('tools.terminal.explainTitle')}>
+              {explaining ? t('tools.terminal.reading') : <><Icon name="sparkle" size={11} /> {t('tools.terminal.explain')}</>}
             </button>
             <span className="spacer" />
             {dockerInfo.composeFile && (
-              <div className="docker-actions" title={`Found ${dockerInfo.composeFile}`}>
-                <span className="muted small">Docker:</span>
-                <button className="btn btn-sm" onClick={() => void compose('up')} disabled={dockerBusy}><Icon name="arrow-up" size={11} /> Up</button>
-                <button className="btn btn-sm" onClick={() => void compose('down')} disabled={dockerBusy}><Icon name="stop" size={11} /> Down</button>
+              <div className="docker-actions" title={tf('tools.terminal.dockerFound', { file: tr.ltr(dockerInfo.composeFile) })}>
+                <span className="muted small">{t('tools.terminal.docker')}</span>
+                <button className="btn btn-sm" onClick={() => void compose('up')} disabled={dockerBusy}><Icon name="arrow-up" size={11} /> {t('tools.terminal.up')}</button>
+                <button className="btn btn-sm" onClick={() => void compose('down')} disabled={dockerBusy}><Icon name="stop" size={11} /> {t('tools.terminal.down')}</button>
                 <button className="btn btn-sm" onClick={() => void compose('ps')} disabled={dockerBusy}>ps</button>
               </div>
             )}
@@ -275,17 +288,21 @@ export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props):
 
           {explainText && (
             <div className="term-explain">
-              <button className="btn btn-sm term-explain-close" onClick={() => setExplainText('')} aria-label="Close explanation">
+              <button className="btn btn-sm term-explain-close" onClick={() => setExplainText('')} aria-label={t('tools.terminal.closeExplain')}>
                 <Icon name="close" size={12} />
               </button>
-              {explainText}
+              {/* The model answers in whichever language it chose; let the text set its own direction. */}
+              {codeDir ? <div dir="auto">{explainText}</div> : explainText}
             </div>
           )}
 
+          {/* Arabic cannot be drawn in a terminal's cells, so a reason for having no terminal is said here. */}
+          {codeDir && current?.said && <div className="term-explain" dir="rtl">{errorOf(current)}</div>}
+
           <div className="term-views">
-            {tabs.map((t) => (
-              <div key={t.id} className={`term-view ${t.id === active ? 'active' : ''}`}>
-                <XtermView ptyId={t.ptyId} visible={t.id === active} onReady={(term) => void bind(t.id, term)} />
+            {tabs.map((x) => (
+              <div key={x.id} className={`term-view ${x.id === active ? 'active' : ''}`}>
+                <XtermView ptyId={x.ptyId} visible={x.id === active} onReady={(term) => void bind(x.id, term)} />
               </div>
             ))}
           </div>
@@ -293,15 +310,15 @@ export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props):
 
         <div className="term-side">
           <div className="term-side-actions">
-            <button className="term-side-btn term-add" onClick={addTab} title="New Terminal" aria-label="New Terminal">
+            <button className="term-side-btn term-add" onClick={addTab} title={t('tools.terminal.newTab')} aria-label={t('tools.terminal.newTab')}>
               <Icon name="plus" size={13} />
             </button>
             <div className="term-more-wrap">
               <button
                 className="term-side-btn"
                 onClick={() => setMoreOpen((v) => !v)}
-                title="More terminal actions"
-                aria-label="More terminal actions"
+                title={t('tools.terminal.more')}
+                aria-label={t('tools.terminal.more')}
                 aria-haspopup="menu"
                 aria-expanded={moreOpen}
               >
@@ -310,7 +327,7 @@ export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props):
               {moreOpen && (
                 <Menu
                   entries={moreEntries}
-                  ariaLabel="Terminal actions"
+                  ariaLabel={t('tools.terminal.menu')}
                   onClose={() => setMoreOpen(false)}
                   onPick={(id) => {
                     setMoreOpen(false)
@@ -324,16 +341,16 @@ export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props):
             </div>
           </div>
 
-          <div className="term-list term-tabbar" role="tablist" aria-orientation="vertical" aria-label="Terminals">
-            {tabs.map((t, i) => (
+          <div className="term-list term-tabbar" role="tablist" aria-orientation="vertical" aria-label={t('tools.terminal.list')}>
+            {tabs.map((x, i) => (
               <div
-                key={t.id}
-                className={`term-tab ${t.id === active ? 'active' : ''}`}
-                onClick={() => setActive(t.id)}
+                key={x.id}
+                className={`term-tab ${x.id === active ? 'active' : ''}`}
+                onClick={() => setActive(x.id)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault()
-                    setActive(t.id)
+                    setActive(x.id)
                     return
                   }
                   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return
@@ -350,26 +367,26 @@ export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props):
                   })
                 }}
                 role="tab"
-                aria-selected={t.id === active}
-                tabIndex={t.id === active ? 0 : -1}
-                title={t.error ? `${t.name} — ${t.error}` : t.name}
+                aria-selected={x.id === active}
+                tabIndex={x.id === active ? 0 : -1}
+                title={x.error ? `${nameOf(x)} — ${errorOf(x)}` : nameOf(x)}
                 /* Which session this tab is attached to — 'starting' until the shell is up, 'error' if
                    it never came up. Visible state, so a stuck terminal can be diagnosed instead of guessed at. */
-                data-pty={t.ptyId != null ? String(t.ptyId) : t.error ? 'error' : 'starting'}
+                data-pty={x.ptyId != null ? String(x.ptyId) : x.error ? 'error' : 'starting'}
               >
                 <Icon name="terminal" size={13} className="term-tab-icon" />
-                <span className="term-tab-name">{t.name}</span>
-                {t.error && <span className="sr-only"> — {t.error}</span>}
+                <span className="term-tab-name">{nameOf(x)}</span>
+                {x.error && <span className="sr-only"> — {errorOf(x)}</span>}
                 {tabs.length > 1 && (
                   <button
                     type="button"
                     className="term-tab-kill"
-                    aria-label={`Close ${t.name}`}
-                    title={`Close ${t.name}`}
+                    aria-label={tf('tools.terminal.close', { name: nameOf(x) })}
+                    title={tf('tools.terminal.close', { name: nameOf(x) })}
                     tabIndex={-1}
                     onClick={(e) => {
                       e.stopPropagation()
-                      closeTab(t.id)
+                      closeTab(x.id)
                     }}
                   >
                     <Icon name="trash" size={12} />

@@ -1,6 +1,7 @@
 import React from 'react'
 import { Icon } from '../Icon'
 import type { AttentionItem } from './types'
+import { useTranslation } from '../../i18n'
 
 interface Props {
   items: AttentionItem[]
@@ -14,6 +15,7 @@ interface Props {
  * under the hero. Renders NOTHING when the list is empty: zero footprint.
  */
 export function AttentionStrip({ items, onReview }: Props): React.JSX.Element | null {
+  const { t } = useTranslation()
   if (items.length === 0) return null
   return (
     <div className="ap-attention">
@@ -22,7 +24,7 @@ export function AttentionStrip({ items, onReview }: Props): React.JSX.Element | 
           <span className="ap-attention-icon"><Icon name={it.icon} size={13} /></span>
           <span className="ap-attention-text">{it.text}</span>
           <button type="button" className="ap-attention-action" onClick={onReview}>
-            Review
+            {t('agent.attention.action')}
           </button>
         </div>
       ))}

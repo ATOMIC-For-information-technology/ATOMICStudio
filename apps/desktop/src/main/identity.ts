@@ -7,6 +7,7 @@ import { enterprisePolicy, identityRequired } from './policy'
 import { getApiKey, setApiKey } from './keyvault'
 import { ROLES, normalizeRole, type Identity, type Role } from '../shared/roles'
 import type { DeviceLoginPrompt, IdentityResult, IdentityStatus, IdpConfig } from '../shared/types'
+import type { Said, SaidVar } from '../shared/say'
 
 /**
  * Company sign-in against the on-prem OIDC provider (Keycloak), and the role it resolves to.
@@ -51,6 +52,30 @@ interface PendingLogin {
   expiresAt: number
 }
 
+/** An English sentence plus the note that lets the window say it in its own language. */
+interface Failure {
+  error: string
+  said: Said[]
+}
+
+const fail = (error: string, code: string, vars?: Record<string, SaidVar>): Failure => ({
+  error,
+  said: [{ code: `@settings.err.${code}`, ...(vars ? { vars } : {}) }]
+})
+
+/** One of our OWN reasons, thrown inside a sign-in step and quoted by the sentence that catches it. */
+class IdpError extends Error {
+  readonly said: Said[]
+  constructor(f: Failure) {
+    super(f.error)
+    this.said = f.said
+  }
+}
+
+const reasonText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+/** Our own reason is translated; a raw network error is quoted as it is. */
+const reasonSaid = (e: unknown): SaidVar => (e instanceof IdpError ? e.said : reasonText(e))
+
 let discoveryCache: { issuer: string; doc: OidcDiscovery } | null = null
 let pending: PendingLogin | null = null
 let current: Identity | null = null
@@ -61,7 +86,7 @@ let current: Identity | null = null
  */
 let accessToken: string | null = null
 let accessExpiresAt = 0
-let lastError: string | undefined
+let lastError: Failure | undefined
 const listeners = new Set<(s: IdentityStatus) => void>()
 
 // ---------------------------------------------------------------- config
@@ -98,7 +123,7 @@ export function identityStatus(): IdentityStatus {
   // An expired certificate is signed OUT, not signed in with stale claims. Checked on every read
   // rather than on a timer, so a seat left open overnight cannot keep a role it no longer holds.
   if (current && current.expiresAt <= Date.now()) current = null
-  return { required, signedIn: Boolean(current), identity: current, ...(lastError ? { error: lastError } : {}) }
+  return { required, signedIn: Boolean(current), identity: current, ...(lastError ?? {}) }
 }
 
 export function currentIdentity(): Identity | null {
@@ -115,10 +140,10 @@ async function discover(cfg: IdpConfig): Promise<OidcDiscovery> {
   const issuer = trimUrl(cfg.issuer)
   if (discoveryCache?.issuer === issuer) return discoveryCache.doc
   const res = await fetch(`${issuer}/.well-known/openid-configuration`)
-  if (!res.ok) throw new Error(`the identity provider answered ${res.status} to a discovery request`)
+  if (!res.ok) throw new IdpError(fail(`the identity provider answered ${res.status} to a discovery request`, 'idpDiscovery', { status: res.status }))
   const doc = (await res.json()) as Partial<OidcDiscovery>
   if (!doc.device_authorization_endpoint || !doc.token_endpoint) {
-    throw new Error('the identity provider does not advertise device-code sign-in')
+    throw new IdpError(fail('the identity provider does not advertise device-code sign-in', 'idpNoDevice'))
   }
   const full = doc as OidcDiscovery
   discoveryCache = { issuer, doc: full }
@@ -220,7 +245,7 @@ export async function ensureAccessToken(): Promise<string | null> {
 
 export async function beginLogin(): Promise<DeviceLoginPrompt> {
   const cfg = idp()
-  if (!cfg) return { ok: false, error: 'This copy of Studio is not set up to sign in to a company server.' }
+  if (!cfg) return { ok: false, ...fail('This copy of Studio is not set up to sign in to a company server.', 'notSetUp') }
   lastError = undefined
   try {
     const doc = await discover(cfg)
@@ -229,7 +254,7 @@ export async function beginLogin(): Promise<DeviceLoginPrompt> {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ client_id: cfg.clientId, scope: SCOPES })
     })
-    if (!res.ok) throw new Error(`the identity provider answered ${res.status}`)
+    if (!res.ok) throw new IdpError(fail(`the identity provider answered ${res.status}`, 'idpAnswered', { status: res.status }))
     const body = (await res.json()) as {
       device_code?: string
       user_code?: string
@@ -239,7 +264,7 @@ export async function beginLogin(): Promise<DeviceLoginPrompt> {
       expires_in?: number
     }
     if (!body.device_code || !body.user_code || !body.verification_uri) {
-      throw new Error('the identity provider returned an incomplete sign-in request')
+      throw new IdpError(fail('the identity provider returned an incomplete sign-in request', 'idpIncomplete'))
     }
     const expiresInSec = body.expires_in ?? 600
     pending = {
@@ -257,8 +282,8 @@ export async function beginLogin(): Promise<DeviceLoginPrompt> {
       expiresInSec
     }
   } catch (e) {
-    lastError = `Studio could not reach the company sign-in service: ${e instanceof Error ? e.message : String(e)}`
-    return { ok: false, error: lastError }
+    lastError = fail(`Studio could not reach the company sign-in service: ${reasonText(e)}`, 'noSignInService', { reason: reasonSaid(e) })
+    return { ok: false, ...lastError }
   }
 }
 
@@ -267,15 +292,15 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 /** Poll until the user finishes in their browser, the code expires, or they are refused. */
 export async function completeLogin(): Promise<IdentityResult> {
   const cfg = idp()
-  if (!cfg) return { ok: false, error: 'This copy of Studio is not set up to sign in to a company server.' }
-  if (!pending) return { ok: false, error: 'Start the sign-in first.' }
+  if (!cfg) return { ok: false, ...fail('This copy of Studio is not set up to sign in to a company server.', 'notSetUp') }
+  if (!pending) return { ok: false, ...fail('Start the sign-in first.', 'startFirst') }
   const doc = await discover(cfg).catch(() => null)
-  if (!doc) return { ok: false, error: 'Studio could not reach the company sign-in service.' }
+  if (!doc) return { ok: false, ...fail('Studio could not reach the company sign-in service.', 'noSignInServicePlain') }
 
   let intervalMs = pending.intervalMs
   while (pending && Date.now() < pending.expiresAt) {
     await sleep(intervalMs)
-    if (!pending) return { ok: false, error: 'Sign-in was cancelled.' }
+    if (!pending) return { ok: false, ...fail('Sign-in was cancelled.', 'signInCancelled') }
     let body: { error?: string; id_token?: string; access_token?: string; refresh_token?: string; expires_in?: number }
     try {
       const res = await fetch(doc.token_endpoint, {
@@ -289,8 +314,8 @@ export async function completeLogin(): Promise<IdentityResult> {
       })
       body = (await res.json()) as typeof body
     } catch (e) {
-      lastError = `Studio lost contact with the company sign-in service: ${e instanceof Error ? e.message : String(e)}`
-      return { ok: false, error: lastError }
+      lastError = fail(`Studio lost contact with the company sign-in service: ${reasonText(e)}`, 'lostSignInService', { reason: reasonSaid(e) })
+      return { ok: false, ...lastError }
     }
 
     // The three "keep waiting" cases are NOT failures and must not surface to the user.
@@ -301,25 +326,25 @@ export async function completeLogin(): Promise<IdentityResult> {
     }
     if (body.error === 'expired_token') {
       pending = null
-      lastError = 'The sign-in code expired. Start again.'
-      return { ok: false, error: lastError }
+      lastError = fail('The sign-in code expired. Start again.', 'codeExpired')
+      return { ok: false, ...lastError }
     }
     if (body.error === 'access_denied') {
       pending = null
-      lastError = 'Sign-in was refused. Check with your administrator that you have access.'
+      lastError = fail('Sign-in was refused. Check with your administrator that you have access.', 'signInRefused')
       audit('identity.denied', 'device-code sign-in refused by the identity provider')
-      return { ok: false, error: lastError }
+      return { ok: false, ...lastError }
     }
     if (body.error) {
       pending = null
-      lastError = `The company sign-in service refused: ${body.error}`
-      return { ok: false, error: lastError }
+      lastError = fail(`The company sign-in service refused: ${body.error}`, 'serviceRefused', { reason: body.error })
+      return { ok: false, ...lastError }
     }
 
     if (!body.id_token) {
       pending = null
-      lastError = 'The company sign-in service did not return an identity.'
-      return { ok: false, error: lastError }
+      lastError = fail('The company sign-in service did not return an identity.', 'noIdentity')
+      return { ok: false, ...lastError }
     }
     rememberAccessToken(body.access_token, body.expires_in)
 
@@ -328,9 +353,9 @@ export async function completeLogin(): Promise<IdentityResult> {
     if (!who) {
       // Authenticated but unmapped: a real person with no role. Say so precisely — "sign-in
       // failed" would send them to reset a password that works fine.
-      lastError = 'You signed in, but your account is not assigned to a team in Studio. Ask your administrator to add you.'
+      lastError = fail('You signed in, but your account is not assigned to a team in Studio. Ask your administrator to add you.', 'noTeam')
       audit('identity.norole', 'authenticated with no group mapping to an ATOMIC role')
-      return { ok: false, error: lastError }
+      return { ok: false, ...lastError }
     }
 
     if (body.refresh_token) {
@@ -338,7 +363,7 @@ export async function completeLogin(): Promise<IdentityResult> {
       // could not read (see keyvault.ts). A failure here is not fatal: the session still works,
       // the user just signs in again next launch.
       const saved = setApiKey(REFRESH_KEY, body.refresh_token)
-      if (!saved.ok) lastError = 'Signed in, but Studio could not remember it for next time.'
+      if (!saved.ok) lastError = fail('Signed in, but Studio could not remember it for next time.', 'notRemembered')
     }
 
     current = who
@@ -347,14 +372,14 @@ export async function completeLogin(): Promise<IdentityResult> {
     // failed sign-in — the user is authenticated and the UI should say so — but it does need
     // saying, because pushes will fail until it succeeds.
     const cert = await requestCertificate()
-    if (!cert.ok) lastError = `Signed in, but no access certificate was issued: ${cert.error}`
+    if (!cert.ok) lastError = fail(`Signed in, but no access certificate was issued: ${cert.error}`, 'noCertificate', { reason: cert.said ?? String(cert.error) })
     emit()
     return { ok: true, identity: who }
   }
 
   pending = null
-  lastError = 'The sign-in code expired. Start again.'
-  return { ok: false, error: lastError }
+  lastError = fail('The sign-in code expired. Start again.', 'codeExpired')
+  return { ok: false, ...lastError }
 }
 
 /**
@@ -473,6 +498,7 @@ export function certificateCredential(): CertificateCredential | null {
 export interface CertResult {
   ok: boolean
   error?: string
+  said?: Said[]
 }
 
 /**
@@ -482,14 +508,14 @@ export interface CertResult {
  */
 export async function requestCertificate(): Promise<CertResult> {
   const cfg = idp()
-  if (!cfg) return { ok: false, error: 'No company server is configured.' }
+  if (!cfg) return { ok: false, ...fail('No company server is configured.', 'noServer') }
   const token = await ensureAccessToken()
-  if (!token) return { ok: false, error: 'You are not signed in to the company server.' }
+  if (!token) return { ok: false, ...fail('You are not signed in to the company server.', 'notSignedIn') }
   const pub = publicKeyPath()
   if (!existsSync(pub)) {
     return {
       ok: false,
-      error: `Studio could not find your SSH public key at ${pub}. Create one with: ssh-keygen -t ed25519`
+      ...fail(`Studio could not find your SSH public key at ${pub}. Create one with: ssh-keygen -t ed25519`, 'noPublicKey', { path: pub })
     }
   }
   try {
@@ -498,15 +524,15 @@ export async function requestCertificate(): Promise<CertResult> {
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ publicKey: readFileSync(pub, 'utf8').trim() })
     })
-    if (!res.ok) return { ok: false, error: `The company server refused to issue a certificate (${res.status}).` }
+    if (!res.ok) return { ok: false, ...fail(`The company server refused to issue a certificate (${res.status}).`, 'certRefused', { status: res.status }) }
     const body = (await res.json()) as { certificate?: string }
-    if (!body.certificate) return { ok: false, error: 'The company server returned an empty certificate.' }
+    if (!body.certificate) return { ok: false, ...fail('The company server returned an empty certificate.', 'certEmpty') }
     mkdirSync(certDir(), { recursive: true })
     writeFileSync(certificatePath(), body.certificate.trim() + '\n', { mode: 0o600 })
     audit('identity.cert', `certificate issued for ${current?.user ?? 'unknown'}`)
     return { ok: true }
   } catch (e) {
-    return { ok: false, error: `Studio could not reach the company server: ${e instanceof Error ? e.message : String(e)}` }
+    return { ok: false, ...fail(`Studio could not reach the company server: ${reasonText(e)}`, 'noCompanyServer', { reason: reasonSaid(e) }) }
   }
 }
 

@@ -2,6 +2,7 @@ import React from 'react'
 import { Icon } from '../Icon'
 import { ProgressBar } from './progress-bar'
 import type { MissionPhase } from './types'
+import { useTranslation } from '../../i18n'
 
 interface Props {
   /** The mission objective (2-line clamped in the hero). */
@@ -28,11 +29,12 @@ interface Props {
  * mean confidence. Idle collapses to a calm empty hero, not a loud box.
  */
 export function MissionHero({ objective, phase, progress, running, currentTask, currentFile, filesChanged, confidence }: Props): React.JSX.Element {
+  const { t, tf, tn, codeDir } = useTranslation()
   if (phase === 'Idle') {
     return (
       <div className="ap-hero ap-hero-idle">
         <span className="ap-hero-idle-icon"><Icon name="target" size={15} /></span>
-        <span className="ap-hero-idle-text">No active mission — describe what you want built below.</span>
+        <span className="ap-hero-idle-text">{t('agent.hero.idle')}</span>
       </div>
     )
   }
@@ -43,16 +45,16 @@ export function MissionHero({ objective, phase, progress, running, currentTask, 
 
   return (
     <div className="ap-hero">
-      <div className="ap-hero-kicker">Mission</div>
-      <div className="ap-hero-title" title={objective}>{objective || '—'}</div>
+      <div className="ap-hero-kicker">{t('agent.hero.kicker')}</div>
+      <div className="ap-hero-title" title={objective} dir={codeDir ? 'auto' : undefined}>{objective || '—'}</div>
       {currentTask && (
-        <div className="ap-hero-task" title={currentTask}>
+        <div className="ap-hero-task" title={currentTask} dir={codeDir}>
           <Icon name="play" size={11} /> {currentTask}
         </div>
       )}
 
       <div className="ap-hero-phase-row">
-        <span className={`ap-hero-phase phase-${phase.toLowerCase()}`}>{phase}</span>
+        <span className={`ap-hero-phase phase-${phase.toLowerCase()}`}>{t(`agent.phase.${phase}`)}</span>
         {showProgress && (
           <div className="ap-hero-progress">
             <ProgressBar value={progress ?? 0} indeterminate={progress === null} />
@@ -68,17 +70,17 @@ export function MissionHero({ objective, phase, progress, running, currentTask, 
           // the filename, which is the only part worth reading.
           <span className="ap-hero-chip ap-hero-file" title={currentFile}>
             <span className="ap-hero-file-icon" aria-hidden="true"><Icon name="file-text" size={13} /></span>
-            <span className="ap-hero-file-name">{currentFile}</span>
+            <span className="ap-hero-file-name" dir={codeDir}>{currentFile}</span>
           </span>
         )}
         {filesChanged > 0 && (
-          <span className="ap-hero-chip" title="Files changed this session (staged + applied)">
-            {filesChanged} file{filesChanged === 1 ? '' : 's'}
+          <span className="ap-hero-chip" title={t('agent.hero.filesTitle')}>
+            {tn('count.files', filesChanged)}
           </span>
         )}
         {confidence !== null && (
-          <span className="ap-hero-chip" title="Mean confidence across staged + applied edits">
-            conf {confidence}%
+          <span className="ap-hero-chip" title={t('agent.hero.confidenceTitle')}>
+            {tf('agent.hero.confidence', { n: confidence })}
           </span>
         )}
       </div>

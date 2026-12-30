@@ -1,5 +1,7 @@
 import React from 'react'
 import { Icon } from '../Icon'
+import { useTranslation } from '../../i18n'
+import { fill } from './wording'
 import type { ForgeInfo, ForgeRepo } from '../../../../shared/types'
 
 interface Props {
@@ -38,30 +40,31 @@ interface Props {
  * shows its sign-in, but it is never the only way in.
  */
 export function CloneSheet(p: Props): React.JSX.Element {
+  const { t, tf, tr, codeDir } = useTranslation()
   const active = p.forges.find((f) => f.id === p.activeId)
   const needsToken = active?.kind === 'cloud' && !active.signedIn
 
   return (
-    <div className="scm-clone" role="group" aria-label="Clone a repository">
+    <div className="scm-clone" role="group" aria-label={t('scm.clone.label')}>
       <div className="scm-clone-head">
-        <span className="scm-kicker">Clone repository</span>
+        <span className="scm-kicker">{t('scm.clone.title')}</span>
         {p.forges.length > 1 && (
           <select
             className="text-input scm-select"
             value={p.activeId}
-            aria-label="Repository source"
+            aria-label={t('scm.clone.source')}
             onChange={(e) => p.onPick(e.target.value)}
           >
             {p.forges.map((f) => (
               <option key={f.id} value={f.id}>
-                {f.name}{f.kind === 'self-hosted' ? ' (self-hosted)' : ''}
+                {f.kind === 'self-hosted' ? tf('scm.clone.selfHosted', { name: tr.ltr(f.name) }) : f.name}
               </option>
             ))}
           </select>
         )}
         <span className="spacer" />
         {p.onClose && (
-          <button type="button" className="scm-icon-btn" onClick={p.onClose} aria-label="Close clone" title="Close">
+          <button type="button" className="scm-icon-btn" onClick={p.onClose} aria-label={t('scm.clone.close')} title={t('scm.close')}>
             <Icon name="close" size={12} />
           </button>
         )}
@@ -70,8 +73,9 @@ export function CloneSheet(p: Props): React.JSX.Element {
       <div className="scm-clone-row">
         <input
           className="text-input"
+          dir={codeDir}
           placeholder="ssh://git@host/srv/atomic/git/repo.git"
-          aria-label="Clone URL"
+          aria-label={t('scm.clone.url')}
           value={p.urlInput}
           onChange={(e) => p.onUrlChange(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && p.urlInput.trim()) p.onCloneUrl() }}
@@ -81,9 +85,9 @@ export function CloneSheet(p: Props): React.JSX.Element {
           className="btn btn-sm btn-primary"
           onClick={p.onCloneUrl}
           disabled={!p.urlInput.trim() || p.busy === 'clone-url'}
-          title="Clone any git URL, including ssh:// on your own server"
+          title={t('scm.clone.cloneTitle')}
         >
-          {p.busy === 'clone-url' ? 'Cloning…' : 'Clone'}
+          {p.busy === 'clone-url' ? t('scm.clone.cloning') : t('scm.clone.clone')}
         </button>
       </div>
 
@@ -92,13 +96,11 @@ export function CloneSheet(p: Props): React.JSX.Element {
            when the real fix is to sign in sends them to the wrong place entirely. */
         p.needsSignIn ? (
           <p className="muted small">
-            Sign in to your company server to see its repositories — <strong>Settings → Company</strong>.
-            An <code>ssh://</code> address above works without it.
+            {fill(t('scm.clone.signInFirst'), { where: <strong>{t('scm.clone.signInWhere')}</strong>, ssh: <code dir={codeDir}>ssh://</code> })}
           </p>
         ) : (
           <p className="muted small">
-            No ATOMIC server configured yet. Add <code>atomic-forge.json</code> to your Studio data folder,
-            or paste an <code>ssh://</code> address above.
+            {fill(t('scm.clone.noServer'), { file: <code dir={codeDir}>atomic-forge.json</code>, ssh: <code dir={codeDir}>ssh://</code> })}
           </p>
         )
       )}
@@ -108,13 +110,14 @@ export function CloneSheet(p: Props): React.JSX.Element {
           <input
             className="text-input"
             type="password"
-            placeholder="personal access token"
-            aria-label={`${active?.name ?? 'Forge'} personal access token`}
+            dir={codeDir ? 'auto' : undefined}
+            placeholder={t('scm.clone.token')}
+            aria-label={tf('scm.clone.tokenAria', { name: active ? tr.ltr(active.name) : t('scm.clone.forge') })}
             value={p.tokenInput}
             onChange={(e) => p.onTokenChange(e.target.value)}
           />
           <button type="button" className="btn btn-sm btn-primary" onClick={p.onSignIn} disabled={!p.tokenInput.trim()}>
-            Sign in
+            {t('scm.clone.signIn')}
           </button>
         </div>
       )}
@@ -122,17 +125,17 @@ export function CloneSheet(p: Props): React.JSX.Element {
       {active?.signedIn && (
         <>
           <button type="button" className="btn btn-sm scm-clone-load" onClick={p.onLoadRepos} disabled={p.busy === 'repos'}>
-            {p.busy === 'repos' ? 'Loading…' : p.showRepos ? 'Refresh list' : `Browse ${active.name}`}
+            {p.busy === 'repos' ? t('scm.loading') : p.showRepos ? t('scm.clone.refreshList') : tf('scm.clone.browse', { name: tr.ltr(active.name) })}
           </button>
           {p.showRepos && (
             <div className="scm-clone-repos" role="list">
-              {p.repos.length === 0 && <div className="muted small">No repositories found.</div>}
+              {p.repos.length === 0 && <div className="muted small">{t('scm.clone.none')}</div>}
               {p.repos.slice(0, 50).map((r) => (
                 <div key={r.fullName} className="scm-clone-repo" role="listitem">
                   <Icon name={r.private ? 'lock' : 'globe'} size={11} />
-                  <span className="scm-clone-repo-name" title={r.description || r.cloneUrl}>{r.fullName}</span>
+                  <span className="scm-clone-repo-name" title={r.description || r.cloneUrl}>{codeDir ? <bdi dir="ltr">{r.fullName}</bdi> : r.fullName}</span>
                   <button type="button" className="btn btn-sm" disabled={p.busy === r.fullName} onClick={() => p.onClone(r)}>
-                    {p.busy === r.fullName ? 'Cloning…' : 'Clone'}
+                    {p.busy === r.fullName ? t('scm.clone.cloning') : t('scm.clone.clone')}
                   </button>
                 </div>
               ))}

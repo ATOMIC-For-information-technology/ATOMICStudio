@@ -10,6 +10,7 @@ import type { ActionItem } from '../../../../shared/actionplan'
 import type { ProjectBrain, ProjectInsight } from '../../../../shared/types'
 import type { ArchView } from './derive'
 import type { CodeMapData } from './types'
+import { useTranslation } from '../../i18n'
 
 interface Props {
   data: CodeMapData
@@ -37,8 +38,11 @@ interface Props {
  */
 export function InsightCodeMap(props: Props): React.JSX.Element {
   const { data, arch } = props
+  const { t, tf, tn, tr, codeDir } = useTranslation()
   const [seed, setSeed] = useState('')
   const pack = data.context.data
+
+  const debtWords = (kinds: string[]): string => kinds.map((k) => t(`insight.fragile.debt.${k}`)).join(t('insight.comma'))
 
   const orphans = findUnusedFiles(data.arch.data)
   const fragile = rankFragile(props.brain?.hotspots ?? [], props.insight?.debt ?? [])
@@ -48,10 +52,10 @@ export function InsightCodeMap(props: Props): React.JSX.Element {
   const tangles = data.arch.data?.partial ? { ...rawTangles, partial: true } : rawTangles
 
   if (data.arch.phase === 'loading' && !arch) {
-    return <p className="muted small" aria-live="polite">Reading this project&apos;s imports…</p>
+    return <p className="muted small" aria-live="polite">{t('insight.map.reading')}</p>
   }
   if (data.arch.phase === 'error') {
-    return <InsightEmpty icon="ban" title="Could not read this project's structure." detail={data.arch.error} />
+    return <InsightEmpty icon="ban" title={t('insight.map.error')} detail={data.arch.error} />
   }
 
   return (
@@ -64,77 +68,78 @@ export function InsightCodeMap(props: Props): React.JSX.Element {
           find out by deleting a file that something started importing a minute ago. */}
       {data.arch.stale && (
         <p className="iv-caveat muted small">
-          <Icon name="alert" size={10} /> This project changed after these were read — refresh to see them as they are now.
+          <Icon name="alert" size={10} /> {t('insight.map.stale')}
         </p>
       )}
 
       {/* ── default content ─────────────────────────────────────────────────────────── */}
       <section className="iv-block">
-        <h3 className="iv-h">Where this project starts</h3>
+        <h3 className="iv-h">{t('insight.map.starts')}</h3>
         {arch && arch.entries.length > 0 ? (
           <div className="iv-chips">
             {arch.entries.slice(0, 8).map((n) => (
               <button key={n.path} type="button" className="iv-chip arch-chip" title={n.path} onClick={() => props.onOpenFile(n.path)}>
-                <Icon name="play" size={10} /> {n.path.split('/').pop()}
+                <Icon name="play" size={10} /> {tr.ltr(n.path.split('/').pop() ?? '')}
               </button>
             ))}
           </div>
         ) : (
-          <InsightEmpty title="No entry point identified." detail="Nothing here looked like a main, index or app entry file." />
+          <InsightEmpty title={t('insight.map.noEntry')} detail={t('insight.map.noEntryDetail')} />
         )}
       </section>
 
       <section className="iv-block arch-map">
-        <h3 className="iv-h arch-map-h">Core modules {arch && <span className="muted small">· {arch.fileCount} files · {arch.edgeCount} links</span>}</h3>
+        <h3 className="iv-h arch-map-h">{t('insight.map.modules')} {arch && <span className="muted small">· {tn('insight.tile.files', arch.fileCount)} · {tn('insight.map.links', arch.edgeCount)}</span>}</h3>
         {arch && arch.modules.length > 0 ? (
           <ul className="iv-list">
             {arch.modules.map((n) => (
               <li key={n.path} className="iv-row arch-row">
                 <span className={`iv-sev ws-badge lang-${n.language}`}>{n.language}</span>
-                <span className="iv-row-text debt-detail" title={n.path}>{n.path} <span className="muted small">· {n.symbols} defs · {n.refs} refs</span></span>
-                {props.canOpenFiles && <button type="button" className="btn btn-sm" onClick={() => props.onOpenFile(n.path)}>Open file</button>}
+                <span className="iv-row-text debt-detail" title={n.path}>{tr.ltr(n.path)} <span className="muted small">· {tn('insight.map.defs', n.symbols)} · {tn('insight.map.refs', n.refs)}</span></span>
+                {props.canOpenFiles && <button type="button" className="btn btn-sm" onClick={() => props.onOpenFile(n.path)}>{t('insight.openFile')}</button>}
               </li>
             ))}
           </ul>
         ) : (
-          <InsightEmpty title="No module graph yet." />
+          <InsightEmpty title={t('insight.map.noGraph')} />
         )}
       </section>
 
       {arch && arch.deps.length > 0 && (
         <section className="iv-block">
-          <h3 className="iv-h">Depends on</h3>
+          <h3 className="iv-h">{t('insight.map.dependsOn')}</h3>
           <div className="iv-chips">
             {arch.deps.map((d) => (
-              <span key={d.name} className="iv-chip arch-chip iv-chip-static" title={`${d.count} import${d.count === 1 ? '' : 's'}`}>{d.name} <b>{d.count}</b></span>
+              <span key={d.name} className="iv-chip arch-chip iv-chip-static" title={tn('insight.map.imports', d.count)}>{tr.ltr(d.name)} <b>{d.count}</b></span>
             ))}
           </div>
         </section>
       )}
 
       <section className="iv-block">
-        <h3 className="iv-h">Find related files</h3>
+        <h3 className="iv-h">{t('insight.map.find')}</h3>
         <div className="iv-find ctx-find">
           <input
             className="text-input"
-            placeholder="A file (src/App.tsx) or a topic (auth)…"
-            aria-label="File or topic to find related files for"
+            placeholder={t('insight.map.findPlaceholder')}
+            dir={codeDir ? 'auto' : undefined}
+            aria-label={t('insight.map.findAria')}
             value={seed}
             onChange={(e) => setSeed(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') props.onFindRelated(seed) }}
           />
-          <button type="button" className="btn btn-sm" onClick={() => props.onFindRelated(seed)} disabled={!seed.trim()}>Find related</button>
+          <button type="button" className="btn btn-sm" onClick={() => props.onFindRelated(seed)} disabled={!seed.trim()}>{t('insight.map.findButton')}</button>
         </div>
-        {data.context.phase === 'loading' && <p className="muted small" aria-live="polite">Searching…</p>}
+        {data.context.phase === 'loading' && <p className="muted small" aria-live="polite">{t('insight.map.searching')}</p>}
         {pack && (
           <>
-            <p className="muted small">{pack.files.length} file{pack.files.length === 1 ? '' : 's'} relevant to “{pack.seed}” ({pack.seedKind})</p>
+            <p className="muted small">{tn('insight.map.relevant', pack.files.length, { seed: tr.ltr(pack.seed), kind: t(`insight.map.seedKind.${pack.seedKind}`) })}</p>
             <ul className="iv-list">
               {pack.files.map((f) => (
                 <li key={f.path} className="iv-row ctx-row">
-                  <span className={`iv-sev ws-badge ctx-${f.reason}`}>{f.reason}</span>
-                  <span className="iv-row-text debt-detail" title={f.symbols.join(', ')}>{f.path}</span>
-                  {props.canOpenFiles && <button type="button" className="btn btn-sm" onClick={() => props.onOpenFile(f.path)}>Open file</button>}
+                  <span className={`iv-sev ws-badge ctx-${f.reason}`}>{t(`insight.map.reason.${f.reason}`)}</span>
+                  <span className="iv-row-text debt-detail" title={f.symbols.join(', ')} dir={codeDir}>{f.path}</span>
+                  {props.canOpenFiles && <button type="button" className="btn btn-sm" onClick={() => props.onOpenFile(f.path)}>{t('insight.openFile')}</button>}
                 </li>
               ))}
             </ul>
@@ -144,31 +149,31 @@ export function InsightCodeMap(props: Props): React.JSX.Element {
 
       {/* ── advanced, closed until asked for ────────────────────────────────────────── */}
       <InsightSection
-        title="Architecture drift"
-        info="How the dependency graph has moved since you froze a baseline. Without a baseline there is nothing to compare against — that is not the same as no drift."
-        hint={data.drift.data?.hasBaseline ? undefined : 'no baseline'}
+        title={t('insight.drift.title')}
+        info={t('insight.drift.info')}
+        hint={data.drift.data?.hasBaseline ? undefined : t('insight.drift.noBaselineHint')}
       >
         <div className="iv-actions">
-          <button type="button" className="btn btn-sm" onClick={props.onSetBaseline} title="Freeze the current architecture as the reference point">
-            {data.drift.data?.hasBaseline ? 'Reset baseline to now' : 'Set baseline'}
+          <button type="button" className="btn btn-sm" onClick={props.onSetBaseline} title={t('insight.drift.setTitle')}>
+            {data.drift.data?.hasBaseline ? t('insight.drift.reset') : t('insight.drift.set')}
           </button>
         </div>
         {data.drift.caveat && <p className="iv-caveat muted small"><Icon name="alert" size={10} /> {data.drift.caveat}</p>}
         {!data.drift.data?.hasBaseline ? (
-          <InsightEmpty title="No baseline yet." detail="Set one and future changes are measured from it." />
+          <InsightEmpty title={t('insight.drift.none')} detail={t('insight.drift.noneDetail')} />
         ) : (
           (() => {
             const d = data.drift.data
             const total = d.modules.added.length + d.modules.removed.length + d.edges.added.length + d.edges.removed.length + d.externalDeps.added.length + d.externalDeps.removed.length
-            if (total === 0) return <p className="ok-box">No drift — the architecture matches its baseline.</p>
+            if (total === 0) return <p className="ok-box">{t('insight.drift.clean')}</p>
             return (
               <ul className="iv-list">
-                {d.modules.added.map((m) => <li key={`m+${m}`} className="iv-row"><span className="iv-sev drift-add">+module</span><span className="iv-row-text debt-detail">{m}</span></li>)}
-                {d.modules.removed.map((m) => <li key={`m-${m}`} className="iv-row"><span className="iv-sev drift-rem">−module</span><span className="iv-row-text debt-detail">{m}</span></li>)}
-                {d.externalDeps.added.map((x) => <li key={`d+${x}`} className="iv-row"><span className="iv-sev drift-add">+dep</span><span className="iv-row-text debt-detail">{x}</span></li>)}
-                {d.externalDeps.removed.map((x) => <li key={`d-${x}`} className="iv-row"><span className="iv-sev drift-rem">−dep</span><span className="iv-row-text debt-detail">{x}</span></li>)}
-                {d.edges.added.slice(0, 20).map((e, i) => <li key={`e+${i}`} className="iv-row"><span className="iv-sev drift-add">+link</span><span className="iv-row-text debt-detail">{e.from} → {e.to}</span></li>)}
-                {d.edges.removed.slice(0, 20).map((e, i) => <li key={`e-${i}`} className="iv-row"><span className="iv-sev drift-rem">−link</span><span className="iv-row-text debt-detail">{e.from} → {e.to}</span></li>)}
+                {d.modules.added.map((m) => <li key={`m+${m}`} className="iv-row"><span className="iv-sev drift-add">{t('insight.drift.moduleAdded')}</span><span className="iv-row-text debt-detail" dir={codeDir}>{m}</span></li>)}
+                {d.modules.removed.map((m) => <li key={`m-${m}`} className="iv-row"><span className="iv-sev drift-rem">{t('insight.drift.moduleRemoved')}</span><span className="iv-row-text debt-detail" dir={codeDir}>{m}</span></li>)}
+                {d.externalDeps.added.map((x) => <li key={`d+${x}`} className="iv-row"><span className="iv-sev drift-add">{t('insight.drift.depAdded')}</span><span className="iv-row-text debt-detail" dir={codeDir}>{x}</span></li>)}
+                {d.externalDeps.removed.map((x) => <li key={`d-${x}`} className="iv-row"><span className="iv-sev drift-rem">{t('insight.drift.depRemoved')}</span><span className="iv-row-text debt-detail" dir={codeDir}>{x}</span></li>)}
+                {d.edges.added.slice(0, 20).map((e, i) => <li key={`e+${i}`} className="iv-row"><span className="iv-sev drift-add">{t('insight.drift.linkAdded')}</span><span className="iv-row-text debt-detail" dir={codeDir}>{e.from} → {e.to}</span></li>)}
+                {d.edges.removed.slice(0, 20).map((e, i) => <li key={`e-${i}`} className="iv-row"><span className="iv-sev drift-rem">{t('insight.drift.linkRemoved')}</span><span className="iv-row-text debt-detail" dir={codeDir}>{e.from} → {e.to}</span></li>)}
               </ul>
             )
           })()
@@ -177,26 +182,26 @@ export function InsightCodeMap(props: Props): React.JSX.Element {
 
       <InsightSection
         bodyClass="fragile-card"
-        title="Handle with care"
-        info="Files that change often AND carry debt signals — the ones most likely to break when touched."
+        title={t('insight.fragile.title')}
+        info={t('insight.fragile.info')}
         hint={fragile.files.length ? String(fragile.files.length) : undefined}
       >
-        {fragile.needsGit && <p className="muted small">Connect git history for the full picture.</p>}
-        {fragile.noOverlap && <p className="muted small">None of your busiest files carry debt — showing the messiest instead.</p>}
+        {fragile.needsGit && <p className="muted small">{t('insight.fragile.needsGit')}</p>}
+        {fragile.noOverlap && <p className="muted small">{t('insight.fragile.noOverlap')}</p>}
         {fragile.files.length === 0 ? (
-          <InsightEmpty icon="check" title="Your busiest files look clean." />
+          <InsightEmpty icon="check" title={t('insight.fragile.clean')} />
         ) : (
           <ul className="iv-list">
             {fragile.files.slice(0, 12).map((f) => (
               <li key={f.path} className="iv-row">
-                <span className="iv-sev iv-sev-tag-medium">fragile</span>
-                <span className="iv-row-text debt-detail" title={f.path}>{f.path} <span className="muted small">· {f.debt.join(', ')}{f.commits ? ` · ${f.commits} changes` : ''}</span></span>
+                <span className="iv-sev iv-sev-tag-medium">{t('insight.fragile.tag')}</span>
+                <span className="iv-row-text debt-detail" title={f.path}>{tr.ltr(f.path)} <span className="muted small">· {debtWords(f.debt)}{f.commits ? ` · ${tn('insight.fragile.changes', f.commits)}` : ''}</span></span>
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => props.onFixWithAi({ severity: 'medium', kind: 'debt', title: `Clean up ${f.path}`, detail: (f.debt.join(', ') || 'churny file') + '.', file: f.path })}
+                  onClick={() => props.onFixWithAi({ severity: 'medium', kind: 'debt', title: tf('insight.fragile.fixTitle', { path: f.path }), detail: (debtWords(f.debt) || t('insight.fragile.churny')) + '.', file: f.path })}
                 >
-                  Fix with AI
+                  {t('insight.fixWithAi')}
                 </button>
               </li>
             ))}
@@ -206,22 +211,22 @@ export function InsightCodeMap(props: Props): React.JSX.Element {
 
       <InsightSection
         bodyClass="tangle-card"
-        title="Tangled files"
-        info="Files that import each other in a circle. A truncated graph can hide loops, so this says when it could not see everything."
+        title={t('insight.tangle.title')}
+        info={t('insight.tangle.info')}
         hint={tangles.cycles.length ? String(tangles.cycles.length) : undefined}
       >
         {tangles.cycles.length === 0 ? (
           <InsightEmpty
             icon={tangles.partial ? 'circle-dashed' : 'check'}
-            title={tangles.partial ? 'No loops in the part we could read.' : 'No loops — nothing depends on itself in a circle.'}
-            detail={tangles.partial ? 'Some of this project was too large to check fully.' : undefined}
+            title={tangles.partial ? t('insight.tangle.nonePartial') : t('insight.tangle.none')}
+            detail={tangles.partial ? t('insight.tangle.partialDetail') : undefined}
           />
         ) : (
           <ul className="iv-list">
             {tangles.cycles.map((c, i) => (
               <li key={i} className="iv-row">
-                <span className="iv-sev iv-sev-tag-medium">loop</span>
-                <span className="iv-row-text debt-detail">{c.files.join(' → ')} → {c.files[0]}</span>
+                <span className="iv-sev iv-sev-tag-medium">{t('insight.tangle.tag')}</span>
+                <span className="iv-row-text debt-detail" dir={codeDir}>{c.files.join(' → ')} → {c.files[0]}</span>
               </li>
             ))}
           </ul>
@@ -230,23 +235,23 @@ export function InsightCodeMap(props: Props): React.JSX.Element {
 
       <InsightSection
         bodyClass="orphans-card"
-        title="Possibly unused"
-        info="Files nothing appears to import. Read-only — this never deletes anything, and a partial graph can be wrong about it."
+        title={t('insight.unused.title')}
+        info={t('insight.unused.info')}
         hint={orphans.files.length ? String(orphans.files.length) : undefined}
       >
-        {orphans.partial && <p className="iv-caveat muted small"><Icon name="alert" size={10} /> Partial view — some of these ARE used. Always check before deleting.</p>}
+        {orphans.partial && <p className="iv-caveat muted small"><Icon name="alert" size={10} /> {t('insight.unused.partial')}</p>}
         {orphans.files.length === 0 ? (
           <InsightEmpty
             icon={orphans.partial ? 'circle-dashed' : 'check'}
-            title={orphans.partial ? 'Not enough of this project could be read to judge.' : 'Nothing looks obviously unused.'}
+            title={orphans.partial ? t('insight.unused.cannotJudge') : t('insight.unused.none')}
           />
         ) : (
           <ul className="iv-list">
             {orphans.files.slice(0, 20).map((f) => (
               <li key={f.path} className="iv-row">
-                <span className="iv-sev ws-badge">review</span>
-                <span className="iv-row-text debt-detail" title={f.path}>{f.path} <span className="muted small">· {orphans.partial ? 'no importer found (project too big to check fully)' : 'nobody imports it'}</span></span>
-                {props.canOpenFiles && <button type="button" className="btn btn-sm" onClick={() => props.onOpenFile(f.path)}>Open file</button>}
+                <span className="iv-sev ws-badge">{t('insight.unused.tag')}</span>
+                <span className="iv-row-text debt-detail" title={f.path}>{tr.ltr(f.path)} <span className="muted small">· {orphans.partial ? t('insight.unused.noImporter') : t('insight.unused.nobody')}</span></span>
+                {props.canOpenFiles && <button type="button" className="btn btn-sm" onClick={() => props.onOpenFile(f.path)}>{t('insight.openFile')}</button>}
               </li>
             ))}
           </ul>
@@ -254,26 +259,26 @@ export function InsightCodeMap(props: Props): React.JSX.Element {
       </InsightSection>
 
       <InsightSection
-        title="Who knows this code"
-        info="Who has committed to each file, by commit count. Needs git history."
+        title={t('insight.owners.title')}
+        info={t('insight.owners.info')}
         hint={data.owners.data?.length ? String(data.owners.data.length) : undefined}
       >
         {!data.owners.data || data.owners.data.length === 0 ? (
-          <InsightEmpty title="No authorship to show." detail="This project has no git history to read." />
+          <InsightEmpty title={t('insight.owners.none')} detail={t('insight.owners.noneDetail')} />
         ) : (
           <ul className="iv-list">
             {data.owners.data.slice(0, 12).map((o) => (
               <li key={o.file} className="iv-row">
                 <span className="iv-sev ws-badge" title={o.authors.map((a) => `${a.name} (${a.commits})`).join(', ')}>{o.authors[0]?.name ?? '—'}</span>
-                <span className="iv-row-text debt-detail">{o.file}</span>
-                {props.canOpenFiles && <button type="button" className="btn btn-sm" onClick={() => props.onOpenFile(o.file)}>Open file</button>}
+                <span className="iv-row-text debt-detail" dir={codeDir}>{o.file}</span>
+                {props.canOpenFiles && <button type="button" className="btn btn-sm" onClick={() => props.onOpenFile(o.file)}>{t('insight.openFile')}</button>}
               </li>
             ))}
           </ul>
         )}
       </InsightSection>
 
-      <InsightSection title="Across your projects" info="Shared dependencies and patterns across the projects you have opened recently.">
+      <InsightSection title={t('insight.across.title')} info={t('insight.across.info')}>
         <CrossRepoPanel />
       </InsightSection>
     </div>

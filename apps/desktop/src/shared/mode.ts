@@ -19,6 +19,8 @@
  *     same dead-control lie this codebase refuses everywhere else.
  */
 
+import type { Translator } from './say'
+
 export type StudioMode = 'builder' | 'developer'
 
 /** Tabs of the unified bottom panel. Mirrors App.tsx's PanelTab (kept here so main can read it too). */
@@ -182,7 +184,12 @@ export interface ModeDescription {
   bullets: string[]
 }
 
-export function describeMode(mode: StudioMode): ModeDescription {
+/** English unless a language is passed: the menu and the headless checks read it without one. */
+export function describeMode(mode: StudioMode, tr?: Translator): ModeDescription {
+  if (tr) {
+    const k = `settings.mode.${mode}`
+    return { title: tr.t(`${k}.title`), tagline: tr.t(`${k}.tagline`), bullets: ['b1', 'b2', 'b3'].map((b) => tr.t(`${k}.${b}`)) }
+  }
   if (mode === 'builder') {
     return {
       title: 'Builder',
@@ -206,7 +213,8 @@ export function describeMode(mode: StudioMode): ModeDescription {
 }
 
 /** The toast shown right after a switch — says what just changed, so nothing looks broken. */
-export function modeSwitchNote(to: StudioMode): string {
+export function modeSwitchNote(to: StudioMode, tr?: Translator): string {
+  if (tr) return tr.t(to === 'builder' ? 'toasts.modeBuilder' : 'toasts.modeDeveloper')
   return to === 'builder'
     ? 'Builder mode: the code editor, files and terminal are hidden. Your work is untouched — switch back any time.'
     : 'Developer mode: the editor, files, terminal and git tools are back.'
@@ -217,8 +225,9 @@ export function modeSwitchNote(to: StudioMode): string {
  * NOT thrown away — this is an FYI, not a warning, so it never blocks the switch.
  * Returns '' when there is nothing to say.
  */
-export function unsavedCarryOverNote(dirtyCount: number): string {
+export function unsavedCarryOverNote(dirtyCount: number, tr?: Translator): string {
   if (dirtyCount <= 0) return ''
+  if (tr) return tr.tn('toasts.unsavedCarryOver', dirtyCount)
   const files = dirtyCount === 1 ? '1 file' : `${dirtyCount} files`
   return `${files} with unsaved typing stayed open — switch back to Developer mode to save ${dirtyCount === 1 ? 'it' : 'them'}.`
 }

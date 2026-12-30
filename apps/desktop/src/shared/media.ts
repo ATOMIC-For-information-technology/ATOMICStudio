@@ -18,12 +18,16 @@
  * person using it, not a release we have to ship.
  */
 
+import { EN, message, type Said, type Translator } from './say'
+
 export type MediaKind = 'image' | 'video'
 
 export interface MediaModelDef {
   /** Exactly what goes on the wire as the model/slug. */
   id: string
   label: string
+  /** What the words in brackets at the end of `label` say, so a screen can say them in its own language. */
+  tag?: 'edit' | 'animate' | 'fast'
   kind: MediaKind
   /**
    * Rough USD per single generation, for the spend meter. An ESTIMATE we state as an estimate —
@@ -81,7 +85,7 @@ export const MEDIA_PROVIDERS: MediaProviderDef[] = [
     label: 'OpenAI',
     sharesChatKey: true,
     keyUrl: 'https://platform.openai.com/api-keys',
-    planNote: 'Needs pay-as-you-go credit on the OpenAI platform account (a ChatGPT Plus subscription is NOT the same thing).',
+    planNote: EN.t('tools.media.plan.openai'),
     models: [
       {
         id: 'gpt-image-1',
@@ -109,7 +113,7 @@ export const MEDIA_PROVIDERS: MediaProviderDef[] = [
     label: 'Google (Gemini)',
     sharesChatKey: true,
     keyUrl: 'https://aistudio.google.com/apikey',
-    planNote: 'Needs a Google AI Studio key with billing enabled — Imagen and Veo are not on the free tier.',
+    planNote: EN.t('tools.media.plan.gemini'),
     models: [
       {
         id: 'imagen-4.0-generate-001',
@@ -124,6 +128,7 @@ export const MEDIA_PROVIDERS: MediaProviderDef[] = [
         // which is why the adapter branches on the model name rather than on the provider.
         id: 'gemini-2.5-flash-image',
         label: 'Gemini 2.5 Flash Image (edit a photo)',
+        tag: 'edit',
         kind: 'image',
         approxUsd: 0.04,
         acceptsSourceImage: true,
@@ -146,13 +151,14 @@ export const MEDIA_PROVIDERS: MediaProviderDef[] = [
     label: 'Replicate',
     sharesChatKey: false,
     keyUrl: 'https://replicate.com/account/api-tokens',
-    planNote: 'Needs a Replicate account with a payment method. Billed per second of compute.',
+    planNote: EN.t('tools.media.plan.replicate'),
     models: [
       { id: 'black-forest-labs/flux-1.1-pro', label: 'FLUX 1.1 Pro', kind: 'image', approxUsd: 0.04, sizes: ['1:1', '16:9', '9:16', '3:2', '2:3'] },
-      { id: 'black-forest-labs/flux-schnell', label: 'FLUX Schnell (cheap + fast)', kind: 'image', approxUsd: 0.003, sizes: ['1:1', '16:9', '9:16'] },
+      { id: 'black-forest-labs/flux-schnell', label: 'FLUX Schnell (cheap + fast)', tag: 'fast', kind: 'image', approxUsd: 0.003, sizes: ['1:1', '16:9', '9:16'] },
       {
         id: 'black-forest-labs/flux-kontext-pro',
         label: 'FLUX Kontext Pro (edit a photo)',
+        tag: 'edit',
         kind: 'image',
         approxUsd: 0.04,
         sizes: ['1:1', '16:9', '9:16'],
@@ -168,13 +174,14 @@ export const MEDIA_PROVIDERS: MediaProviderDef[] = [
     label: 'fal.ai',
     sharesChatKey: false,
     keyUrl: 'https://fal.ai/dashboard/keys',
-    planNote: 'Needs a fal.ai account with credit. Billed per generation.',
+    planNote: EN.t('tools.media.plan.fal'),
     models: [
       { id: 'fal-ai/flux/dev', label: 'FLUX Dev', kind: 'image', approxUsd: 0.025, sizes: ['square_hd', 'landscape_16_9', 'portrait_9_16', 'landscape_4_3'] },
       { id: 'fal-ai/flux-pro/v1.1', label: 'FLUX Pro 1.1', kind: 'image', approxUsd: 0.04, sizes: ['square_hd', 'landscape_16_9', 'portrait_9_16'] },
       {
         id: 'fal-ai/flux/dev/image-to-image',
         label: 'FLUX Dev (edit a photo)',
+        tag: 'edit',
         kind: 'image',
         approxUsd: 0.025,
         sizes: ['square_hd', 'landscape_16_9', 'portrait_9_16'],
@@ -185,6 +192,7 @@ export const MEDIA_PROVIDERS: MediaProviderDef[] = [
       {
         id: 'fal-ai/kling-video/v2/master/image-to-video',
         label: 'Kling v2 Master (animate a photo)',
+        tag: 'animate',
         kind: 'video',
         approxUsd: 0.7,
         durations: [5, 10],
@@ -198,7 +206,7 @@ export const MEDIA_PROVIDERS: MediaProviderDef[] = [
     label: 'Stability AI',
     sharesChatKey: false,
     keyUrl: 'https://platform.stability.ai/account/keys',
-    planNote: 'Needs Stability credits on the platform account.',
+    planNote: EN.t('tools.media.plan.stability'),
     models: [
       { id: 'core', label: 'Stable Image Core', kind: 'image', approxUsd: 0.03, sizes: ['1:1', '16:9', '9:16', '3:2', '2:3'] },
       { id: 'ultra', label: 'Stable Image Ultra', kind: 'image', approxUsd: 0.08, sizes: ['1:1', '16:9', '9:16'] }
@@ -226,6 +234,19 @@ export function registerMockMediaProvider(): void {
       { id: 'mock-animate', label: 'Mock animate', kind: 'video', approxUsd: 0.02, durations: [4], acceptsSourceImage: true, sourceKey: 'image_url' }
     ]
   })
+}
+
+/** A model's name for the screen: the maker's own name, with our bracketed words in the reader's language. */
+export function mediaModelLabel(m: Pick<MediaModelDef, 'label' | 'tag'>, tr: Translator = EN): string {
+  if (tr.locale === 'en') return m.label
+  return m.tag ? `${tr.ltr(m.label.replace(/\s*\([^)]*\)$/, ''))} (${tr.t(`tools.media.tag.${m.tag}`)})` : tr.ltr(m.label)
+}
+
+/** Which plan or credit a provider needs, in the reader's language; the English line for one we have no wording for. */
+export function mediaPlanNote(p: Pick<MediaProviderDef, 'id' | 'planNote'>, tr: Translator = EN): string {
+  const key = `tools.media.plan.${p.id}`
+  const text = tr.t(key)
+  return text === key ? p.planNote : text
 }
 
 export function getMediaProvider(id: string): MediaProviderDef | undefined {
@@ -282,9 +303,14 @@ const MAX_PROMPT = 4000
 
 /** Null when the prompt is usable; otherwise the plain-English reason, ready to show as-is. */
 export function validatePrompt(prompt: string): string | null {
+  return promptProblem(prompt)?.message ?? null
+}
+
+/** The same, with the language-neutral note beside the English sentence. */
+export function promptProblem(prompt: string): { message: string; said: Said[] } | null {
   const p = prompt.trim()
-  if (!p) return 'Describe what you want to see first — the prompt is empty.'
-  if (p.length > MAX_PROMPT) return `That prompt is ${p.length.toLocaleString()} characters; the limit is ${MAX_PROMPT.toLocaleString()}.`
+  if (!p) return message('@tools.media.err.emptyPrompt')
+  if (p.length > MAX_PROMPT) return message('@tools.media.err.longPrompt', { length: p.length.toLocaleString(), limit: MAX_PROMPT.toLocaleString() })
   return null
 }
 
@@ -323,6 +349,8 @@ export interface MediaReceipt {
   seconds?: number
   /** The picture this one was made FROM, when it was an edit or an animation. */
   sourceFile?: string
+  /** True when no record of the prompt survived, so `prompt` holds a stand-in sentence. */
+  promptUnknown?: boolean
 }
 
 /**
@@ -330,15 +358,20 @@ export interface MediaReceipt {
  * to read a JSON error body, and "402" tells them nothing about what to do next.
  */
 export function describeMediaError(providerLabel: string, status: number, body: string): string {
+  return mediaProblem(providerLabel, status, body).message
+}
+
+/** The same, with the language-neutral note beside the English sentence. */
+export function mediaProblem(provider: string, status: number, body: string): { message: string; said: Said[] } {
   const snippet = body.trim().slice(0, 200)
   if (status === 401 || status === 403) {
-    return `${providerLabel} rejected the API key. Check it in Settings → AI keys, and make sure the key belongs to an account with access to this model.`
+    return message('@tools.media.err.key', { provider })
   }
   if (status === 402) {
-    return `${providerLabel} says this account has no credit left. Top it up on ${providerLabel}, then try again — nothing was charged.`
+    return message('@tools.media.err.noCredit', { provider })
   }
   if (status === 404) {
-    return `${providerLabel} does not know the model you asked for. Model names change often — pick another from the list, or type the exact id from ${providerLabel}'s docs.`
+    return message('@tools.media.err.noModel', { provider })
   }
   if (status === 429) {
     /* 429 is TWO different problems wearing one status code, and the advice for them is opposite.
@@ -346,14 +379,14 @@ export function describeMediaError(providerLabel: string, status: number, body: 
        "wait a moment and try again" (as this did, until a live key proved otherwise) sends them into
        a loop that can never succeed. Read the body: money problems say so in words. */
     if (/credit|billing|prepay|depleted|insufficient|balance|quota exceeded|exhausted/i.test(body)) {
-      return `${providerLabel} says this account is out of credit. Top it up in your ${providerLabel} billing settings — waiting will not clear this. Nothing was charged.`
+      return message('@tools.media.err.outOfCredit', { provider })
     }
-    return `${providerLabel} is rate-limiting this account right now. Wait a moment and try again.`
+    return message('@tools.media.err.rate', { provider })
   }
   if (status >= 500) {
-    return `${providerLabel} had a server error (${status}). That is their end, not yours — try again shortly.`
+    return message('@tools.media.err.server', { provider, status })
   }
-  return `${providerLabel} refused the request (${status})${snippet ? `: ${snippet}` : '.'}`
+  return snippet ? message('@tools.media.err.refusedWhy', { provider, status, detail: snippet }) : message('@tools.media.err.refused', { provider, status })
 }
 
 /** The spend-meter line for media, kept separate from tokens because media bills per FILE, not per token. */

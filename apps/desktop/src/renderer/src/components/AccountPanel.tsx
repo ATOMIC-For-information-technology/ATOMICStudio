@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Icon } from './Icon'
+import { useTranslation } from '../i18n'
 import type { GhUser, ProviderInfo } from '../../../shared/types'
 
 interface Props {
@@ -22,6 +23,7 @@ interface Props {
  * is live state, never a placeholder.
  */
 export function AccountPanel({ providers, onConnectGitHub, onManageKeys, showGit = true }: Props): React.JSX.Element {
+  const { t, tn, codeDir } = useTranslation()
   const [gh, setGh] = useState<GhUser | null>(null)
   const [ghLoading, setGhLoading] = useState(true)
   const [keyed, setKeyed] = useState<Record<string, boolean>>({})
@@ -56,57 +58,56 @@ export function AccountPanel({ providers, onConnectGitHub, onManageKeys, showGit
   const notConnected = providers.filter((p) => p.needsKey && !keyed[p.id])
 
   return (
-    <div className="account-panel">
+    <div className="account-panel" dir={codeDir ? 'rtl' : undefined}>
       {showGit && (<>
       <div className="settings-subhead">GitHub</div>
       {ghLoading ? (
-        <p className="muted small">Checking…</p>
+        <p className="muted small">{t('shell.account.checking')}</p>
       ) : gh ? (
         <div className="account-id">
           <div className="account-id-row">
             <span className="account-dot ok" aria-hidden="true"><Icon name="dot" size={9} /></span>
             <span className="account-name">{gh.name || gh.login}</span>
           </div>
-          <div className="muted small account-sub">@{gh.login}</div>
+          <div className="muted small account-sub" dir={codeDir}>@{gh.login}</div>
           <button className="btn btn-sm btn-block" onClick={() => void disconnectGitHub()}>
-            Sign out
+            {t('shell.account.signOut')}
           </button>
         </div>
       ) : (
         <div className="account-id">
           <div className="account-id-row">
             <span className="account-dot" aria-hidden="true"><Icon name="circle" size={10} /></span>
-            <span className="muted">Not connected</span>
+            <span className="muted">{t('shell.account.notConnected')}</span>
           </div>
           <button className="btn btn-sm btn-block" onClick={onConnectGitHub}>
-            Connect GitHub…
+            {t('shell.account.connectGitHub')}
           </button>
         </div>
       )}
       </>)}
 
-      <div className="settings-subhead">AI providers</div>
-      {connected.length === 0 && <p className="muted small">No provider keys saved yet.</p>}
+      <div className="settings-subhead">{t('shell.account.providers')}</div>
+      {connected.length === 0 && <p className="muted small">{t('shell.account.noKeys')}</p>}
       {connected.map((p) => (
         <div key={p.id} className="account-row">
           <span className="account-dot ok" aria-hidden="true"><Icon name="dot" size={9} /></span>
           <span className="account-row-name">{p.label}</span>
-          <span className="muted small">connected</span>
+          <span className="muted small">{t('shell.account.connected')}</span>
         </div>
       ))}
       {notConnected.length > 0 && (
         <p className="muted small account-note">
-          {notConnected.length} more provider{notConnected.length === 1 ? '' : 's'} available without a key saved.
+          {tn('shell.account.more', notConnected.length)}
         </p>
       )}
       <button className="btn btn-sm btn-block" onClick={onManageKeys}>
-        Manage keys…
+        {t('shell.account.manageKeys')}
       </button>
 
-      <div className="settings-subhead">ATOMIC Studio account</div>
+      <div className="settings-subhead">{t('shell.account.studioTitle')}</div>
       <p className="muted small">
-        There isn&apos;t one yet — Studio runs entirely on this machine and signs in only to the services above.
-        Sign-in with Google, GitHub or email is planned, not built.
+        {t('shell.account.studioNote')}
       </p>
     </div>
   )

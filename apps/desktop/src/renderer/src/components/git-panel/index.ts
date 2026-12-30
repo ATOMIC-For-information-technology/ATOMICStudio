@@ -4,6 +4,7 @@ export {
   commitBlocker, EMPTY_SELECTION
 } from './derive'
 export type { GitView, GitFileRow, RemoteView, PublishState, GitGlyph, ScmItem, ScmList, ScmSectionId, HistoryState, ListSelection, PendingMove } from './derive'
+export { fill, hostLabel, reason } from './wording'
 export { RefreshCoordinator } from './coordinator'
 export { ConflictBanner } from './conflict-banner'
 export { CloneSheet } from './clone-sheet'

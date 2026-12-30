@@ -1379,7 +1379,7 @@ button.welcome-list-row:hover { background: var(--panel-2); }
 .modal-close {
   position: absolute;
   top: 6px;
-  right: 6px;
+  inset-inline-end: 6px;
   z-index: 1;
   width: 26px;
   height: 26px;
@@ -1523,7 +1523,7 @@ button.welcome-list-row:hover { background: var(--panel-2); }
 .ws-price { color: var(--toggled-fg); font-size: 12px; font-weight: 600; }
 .ws-card .muted { line-height: 1.5; }
 .ws-newform { border: 1px solid var(--border); border-radius: var(--r-2); padding: 12px; background: var(--panel-2); }
-.ws-template { width: auto; margin-left: 8px; }
+.ws-template { width: auto; margin-inline-start: 8px; }
 .ws-list { display: flex; flex-direction: column; gap: 4px; }
 .ws-row {
   display: flex; align-items: center; gap: 10px;
@@ -1653,7 +1653,7 @@ button.welcome-list-row:hover { background: var(--panel-2); }
 .mem-add .text-input { flex: 1; min-width: 120px; font-size: 12px; padding: 4px 8px; }
 .mem-kind { width: auto; min-width: 130px; flex: 0 0 auto; }
 .mem-row.mem-stale { opacity: 0.6; }
-.mem-by-ai { margin-left: 6px; background: var(--info-tint); color: var(--info-fg); }
+.mem-by-ai { margin-inline-start: 6px; background: var(--info-tint); color: var(--info-fg); }
 .mem-always { white-space: nowrap; }
 /* The two kinds that are sent on every single task get the status colour they have earned. */
 .mem-forbidden { background: var(--danger-tint); color: var(--danger-fg); }
@@ -1699,7 +1699,7 @@ button.welcome-list-row:hover { background: var(--panel-2); }
   padding: 8px 10px; border-radius: var(--r-1); cursor: pointer; font-size: 13px;
 }
 .palette-item.active { background: var(--toggled-bg); color: var(--toggled-fg); }
-.palette-hint { margin-left: auto; color: var(--muted); font-size: 11px; }
+.palette-hint { margin-inline-start: auto; color: var(--muted); font-size: 11px; }
 .palette-empty { padding: 10px; }
 .np-modal { display: flex; flex-direction: column; gap: 10px; }
 
@@ -1883,11 +1883,11 @@ button.welcome-list-row:hover { background: var(--panel-2); }
 .agent-board { border-bottom: 1px solid var(--border, var(--border)); }
 .agent-board-head {
   display: flex; align-items: center; gap: 6px; width: 100%;
-  padding: 5px 10px; font-size: 11px; color: var(--muted); background: none; border: none; cursor: pointer; text-align: left;
+  padding: 5px 10px; font-size: 11px; color: var(--muted); background: none; border: none; cursor: pointer; text-align: start;
 }
 .agent-board-head:hover { color: var(--text); }
 .agent-board-caret { width: 10px; }
-.agent-board-count { margin-left: auto; opacity: 0.8; }
+.agent-board-count { margin-inline-start: auto; opacity: 0.8; }
 /* The board sits above the mission card and outside the panel's scroll region, so an active
    session's worth of tasks used to push everything below it — including the input — off-screen. */
 .agent-board-list { display: flex; flex-direction: column; gap: 2px; padding: 2px 10px 8px; max-height: 220px; overflow-y: auto; }
@@ -1904,7 +1904,7 @@ button.welcome-list-row:hover { background: var(--panel-2); }
 .task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .task-top { display: flex; align-items: center; gap: 6px; }
 .task-verb { color: var(--muted); }
-.task-time { margin-left: auto; color: var(--muted); font-size: 10px; white-space: nowrap; }
+.task-time { margin-inline-start: auto; color: var(--muted); font-size: 10px; white-space: nowrap; }
 .task-instruction { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .task-meta { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 10px; }
 .task-bar { height: 3px; border-radius: 2px; background: var(--panel-2); overflow: hidden; }
@@ -2866,7 +2866,7 @@ button.welcome-list-row:hover { background: var(--panel-2); }
 .mode-card {
   display: block;
   width: 100%;
-  text-align: left;
+  text-align: start;
   background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: var(--r-2);
@@ -2877,7 +2877,7 @@ button.welcome-list-row:hover { background: var(--panel-2); }
 .mode-card:hover { border-color: var(--accent); }
 .mode-card.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .mode-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 13px; }
-.mode-card-list { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.mode-card-list { margin: 8px 0 0; padding-inline-start: 18px; color: var(--muted); font-size: 12px; line-height: 1.6; }
 
 /* ── Create: images & video (MediaPanel) ─────────────────────────────────────────────────────────
    Reuses the shared .text-input / .btn / .muted vocabulary rather than inventing a second one; the
@@ -3243,7 +3243,7 @@ body {
   align-items: center;
   gap: 2px;
   height: var(--wb-section-h);
-  padding-right: 6px;
+  padding-inline-end: 6px;
   border-top: 1px solid var(--border);
   background: var(--wb-sidebar-section-bg);
 }
@@ -3265,7 +3265,7 @@ body {
   letter-spacing: 0.02em;
   text-transform: uppercase;
   cursor: pointer;
-  text-align: left;
+  text-align: start;
 }
 .sb-section:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--wb-focus-border); }
 /* Header BUTTONS appear on hover, VS Code-style, so a resting sidebar is labels not buttons. The
@@ -3652,10 +3652,10 @@ html[data-theme-kind='hc-light'] .qp-row.active {
   padding: 6px 8px;
   position: relative;
 }
-.ext-search .text-input { flex: 1; min-width: 0; height: 26px; padding-left: 28px; font-size: 12px; }
+.ext-search .text-input { flex: 1; min-width: 0; height: 26px; padding-inline-start: 28px; font-size: 12px; }
 .ext-search-icon {
   position: absolute;
-  left: 14px;
+  inset-inline-start: 14px;
   display: inline-flex;
   color: var(--muted);
   pointer-events: none;
@@ -3694,10 +3694,10 @@ html[data-theme-kind='hc-light'] .qp-row.active {
   gap: 8px;
   padding: 5px 10px;
   cursor: pointer;
-  border-left: 2px solid transparent;
+  border-inline-start: 2px solid transparent;
 }
 .ext-row:hover { background: var(--wb-list-hover-bg); }
-.ext-row.selected { background: var(--wb-list-active-bg); border-left-color: var(--accent); }
+.ext-row.selected { background: var(--wb-list-active-bg); border-inline-start-color: var(--accent); }
 .ext-row:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--wb-focus-border); }
 /* Two derived letters, not artwork: nothing in this product ships an extension icon, and forty
    identical puzzle glyphs down a list read as a placeholder because that is what they are. */
@@ -3763,7 +3763,7 @@ html[data-theme-kind='hc-light'] .qp-row.active {
 .ext-state-warn { background: var(--warn-tint); color: var(--warn-fg); }
 .ext-state-danger { background: var(--danger-tint); color: var(--danger-fg); }
 .ext-core-mark {
-  margin-left: auto;
+  margin-inline-start: auto;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -3772,7 +3772,7 @@ html[data-theme-kind='hc-light'] .qp-row.active {
   color: var(--muted);
 }
 /* The action appears on hover or selection, VS Code-style, so a resting list is text not buttons. */
-.ext-action { margin-left: auto; flex-shrink: 0; height: 20px; padding: 0 8px; font-size: 11px; opacity: 0; }
+.ext-action { margin-inline-start: auto; flex-shrink: 0; height: 20px; padding: 0 8px; font-size: 11px; opacity: 0; }
 .ext-row:hover .ext-action,
 .ext-row.selected .ext-action,
 .ext-action:focus-visible { opacity: 1; }
@@ -3834,7 +3834,7 @@ html[data-theme-kind='hc-light'] .qp-row.active {
   display: inline-block;
   width: 12px;
   height: 12px;
-  margin-right: 6px;
+  margin-inline-end: 6px;
   vertical-align: -1px;
   border: 1px solid var(--border);
   border-radius: var(--r-1);
@@ -4009,6 +4009,23 @@ html[data-theme-kind='hc-light'] .qp-row.active {
 @media (prefers-reduced-motion: reduce) {
   .ees-row, .ees-keys { transition: none; }
 }
+
+/* ---------------------------------------------------------------- Shortcuts in right-to-left text
+   A shortcut reads left-to-right in every language. On the Arabic screen "⌘O" was drawn as "O⌘",
+   because ⌘ has no direction of its own and followed the Arabic line. `keys.ts` already wraps every
+   label in an invisible left-to-right isolate; this is the same rule for the elements that show one,
+   so a label written by hand (a literal "⌘↵", a bare <kbd>) is covered too. */
+kbd,
+.welcome-kbd,
+.welcome-card-hint,
+.ees-keys,
+.palette-hint,
+.command-center-hint {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+/* The empty editor's rows follow the language: label at the reading-start edge in both directions. */
+.ees-row { text-align: start; }
 
 /* ---------------------------------------------------------------- Explorer tree (2026-09-02)
    VS Code's Explorer geometry, over ATOMIC's palette. One source of truth for the numbers, all
@@ -4244,8 +4261,8 @@ html[data-theme-kind='hc-light'] .qp-row.active {
 .scm-body { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
 .scm[data-wide="true"] .scm-body { flex-direction: row; }
 .scm-main { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
-.scm[data-wide="true"] .scm-main { flex: 0 1 46%; min-width: 320px; max-width: 620px; border-right: 1px solid var(--border); }
-.scm[data-wide="true"] .scm-main:only-child { flex: 1; max-width: none; border-right: 0; }
+.scm[data-wide="true"] .scm-main { flex: 0 1 46%; min-width: 320px; max-width: 620px; border-inline-end: 1px solid var(--border); }
+.scm[data-wide="true"] .scm-main:only-child { flex: 1; max-width: none; border-inline-end: 0; }
 
 /* The composer is pinned: it never scrolls with the list. */
 .scm-composer { flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; padding: 6px 8px 4px; border-bottom: 1px solid var(--border); }
@@ -4259,8 +4276,8 @@ html[data-theme-kind='hc-light'] .qp-row.active {
 .scm-composer-hint { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; }
 .scm-composer-actions { display: inline-flex; align-items: stretch; flex-shrink: 0; }
 /* Never wraps and never shrinks: in a 300px sidebar the hint beside it gives way (ellipsis), not the verb. */
-.scm-commit-btn { height: 22px; padding: 0 10px; white-space: nowrap; flex-shrink: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.scm-commit-more { height: 22px; width: 22px; padding: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; display: inline-flex; align-items: center; justify-content: center; }
+.scm-commit-btn { height: 22px; padding: 0 10px; white-space: nowrap; flex-shrink: 0; border-start-end-radius: 0; border-end-end-radius: 0; }
+.scm-commit-more { height: 22px; width: 22px; padding: 0; border-start-start-radius: 0; border-end-start-radius: 0; display: inline-flex; align-items: center; justify-content: center; }
 .scm-menu-wrap { position: relative; display: inline-flex; }
 
 /* The list. One scroll container; the rows inside are windowed by the component. */
@@ -4280,7 +4297,7 @@ html[data-theme-kind='hc-light'] .qp-row.active {
   font-size: 10px; font-weight: 600; padding: 0 5px; border-radius: var(--r-badge, 11px); letter-spacing: 0;
   background: var(--neutral-tint); color: var(--neutral-fg);
 }
-.scm-file { padding-left: 14px; }
+.scm-file { padding-inline-start: 14px; }
 .scm-leaf { flex-shrink: 0; }
 .scm-dir { color: var(--muted); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .scm-sel .scm-dir { color: inherit; opacity: 0.75; }
@@ -4310,12 +4327,12 @@ html[data-theme-kind='hc-light'] .qp-row.active {
 /* "Load more commits" — a row in the list, not a button floating over it, so it scrolls with the
    history it extends and costs the windowed list nothing extra. Indented to the commit column so it
    reads as the continuation of that section rather than a new one. */
-.scm-more { padding-left: 34px; cursor: pointer; }
+.scm-more { padding-inline-start: 34px; cursor: pointer; }
 .scm-more-label { font-size: 11px; color: var(--accent); }
 .scm-more:hover .scm-more-label { text-decoration: underline; }
-.scm-commit-file { padding-left: 34px; }
+.scm-commit-file { padding-inline-start: 34px; }
 .scm-commit-file-text { font-family: var(--mono, ui-monospace, Menlo, monospace); font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
-.scm-note { color: var(--muted); font-size: 11.5px; padding-left: 14px; }
+.scm-note { color: var(--muted); font-size: 11.5px; padding-inline-start: 14px; }
 .scm-note-warn { color: var(--warn-fg); }
 
 /* Diff pane. Wide: beside the list. Narrow: under it, with its own scroll. */
@@ -4352,7 +4369,7 @@ html[data-theme-kind='hc-light'] .qp-row.active {
 .scm-menu-danger:not(:disabled) { color: var(--danger-fg); }
 .scm-menu-icon { width: 14px; display: inline-flex; justify-content: center; flex-shrink: 0; }
 .scm-menu-label { flex: 1; }
-.scm-menu-hint { font-size: 10.5px; color: var(--muted); margin-left: 16px; }
+.scm-menu-hint { font-size: 10.5px; color: var(--muted); margin-inline-start: 16px; }
 .scm-menu-item[data-active="true"]:not(:disabled) .scm-menu-hint { color: inherit; opacity: 0.8; }
 
 /* Branch quick pick, under the header's branch button. */
@@ -4449,10 +4466,10 @@ html[data-theme-kind='hc-light'] .qp-row.active {
   border-radius: 999px;
   padding: 1px 8px;
   font-size: 11px;
-  margin-left: 6px;
+  margin-inline-start: 6px;
 }
 .signin-who { flex: 1; color: var(--text); }
-.signin-caps { margin: 4px 0 8px 18px; padding: 0; color: var(--muted); font-size: 12px; }
+.signin-caps { margin: 4px 0 8px; margin-inline-start: 18px; padding: 0; color: var(--muted); font-size: 12px; }
 .signin-caps li { margin: 2px 0; }
 /* Tint + full-strength foreground; never a solid status fill behind body text. */
 .signin-error {
@@ -4530,7 +4547,7 @@ html[data-theme-kind='hc-light'] .qp-row.active {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.iv-project::before { content: '·'; padding-right: 8px; }
+.iv-project::before { content: '·'; padding-inline-end: 8px; }
 .iv-when { flex-shrink: 0; }
 .iv-icon-btn {
   width: 24px;
@@ -4613,7 +4630,7 @@ html[data-theme-kind='hc-light'] .qp-row.active {
 .band-unknown { color: var(--muted); }
 /* Work-safety explanations under the verdict headline. Indented to read as elaboration of the
    sentence above rather than as a second list of states competing with .iv-support below. */
-.iv-verdict-notes { list-style: none; margin: 8px 0 0; padding: 0 0 0 21px; display: flex; flex-direction: column; gap: 2px; }
+.iv-verdict-notes { list-style: none; margin: 8px 0 0; padding-inline-start: 21px; display: flex; flex-direction: column; gap: 2px; }
 .iv-verdict-notes li { line-height: 1.45; }
 .iv-support { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .iv-support-row { display: flex; align-items: center; gap: 7px; font-size: 12px; }
@@ -4730,6 +4747,25 @@ html[data-theme-kind='hc-light'] .qp-row.active {
 .iv-check-scope { margin: 4px 0 0; max-width: 72ch; }
 .iv-check-body { margin-top: 10px; }
 .iv-check-head .btn { min-height: 28px; }
+/* ---- app size (opt-in bundle check) — a review row that is asked for, never run by "Run project review" ---- */
+.iv-bundle { margin-top: 16px; }
+.iv-bundle .iv-check-status { overflow-wrap: anywhere; }
+.iv-bundle-line { margin: 6px 0 0; max-width: 72ch; }
+.iv-bundle-line.warn-box { margin: 0 0 8px; padding: 6px 10px; }
+.iv-bundle-sub { margin: 10px 0 4px; font-weight: 600; }
+/* ---- publish my app — a plan to read and copy from; nothing here publishes ---- */
+.iv-publish { margin-top: 4px; }
+.iv-publish-verdict { margin: 8px 0 0; max-width: 72ch; font-size: 13px; color: var(--text); }
+.iv-publish-note { margin: 6px 0 0; max-width: 72ch; }
+.iv-publish-blockers { list-style: none; margin: 10px 0 0; padding: 0; }
+.iv-publish-blockers li { margin: 0 0 6px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--red) 45%, transparent); border-radius: var(--r-1); background: var(--danger-tint); color: var(--danger-fg); font-size: 12px; max-width: 72ch; }
+.iv-publish-target { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.iv-publish-target-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.iv-publish-target-name { font-size: 13px; font-weight: 600; color: var(--text); }
+.iv-publish-steps { margin: 8px 0 0; padding-left: 20px; max-width: 72ch; }
+.iv-publish-steps li { margin: 0 0 8px; font-size: 12px; }
+.iv-publish-cmd { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.iv-publish-cmd code { padding: 3px 6px; border: 1px solid var(--border); border-radius: var(--r-1); background: var(--bg); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
 .iv-tag {
   padding: 1px 5px;
   border: 1px solid var(--border);
@@ -4754,19 +4790,21 @@ html[data-theme-kind='hc-light'] .qp-row.active {
   background: transparent;
   color: var(--text);
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 .iv-section-btn:hover { background: var(--hover); }
 .iv-section-btn:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
 .iv-section-title { font-size: 12px; font-weight: 600; }
-.iv-section-hint { margin-left: auto; font-size: 11px; color: var(--muted); }
+.iv-section-hint { margin-inline-start: auto; font-size: 11px; color: var(--muted); }
 .iv-caret { display: inline-flex; color: var(--muted); }
 .iv-caret.open { transform: rotate(90deg); }
+/* Closed, the arrow points the way the text runs. */
+[dir='rtl'] .iv-caret:not(.open) { transform: scaleX(-1); }
 @media (prefers-reduced-motion: no-preference) {
   .iv-caret { transition: transform 120ms ease; }
 }
-.iv-section-body { padding: 4px 0 14px 20px; }
+.iv-section-body { padding-block: 4px 14px; padding-inline: 20px 0; }
 
 /* ---- empty states ---- */
 .iv-empty {
@@ -4786,3 +4824,22 @@ html[data-theme-kind='hc-light'] .qp-row.active {
 .iv-memory .mem-filters { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0; }
 .iv-history { margin-top: 24px; border-top: 1px solid var(--border); padding-top: 16px; }
 .iv-history > p { margin: 0 0 10px; }
+
+/* Arabic only (dir="auto" / dir="rtl" are never set in English).
+   An empty dir="auto" box has no text to take a direction from, so its hint fell to the left. */
+input[dir='auto']:placeholder-shown,
+textarea[dir='auto']:placeholder-shown { direction: rtl; text-align: right; }
+/* Code fonts have no real Arabic letters: sentences were drawn stretched. */
+[dir='rtl'] .history-body,
+.preview-url[dir='rtl'],
+.logs-body > [dir='rtl'] { font-family: inherit; }
+.logs-body > .muted[dir='rtl'] { font-family: system-ui, sans-serif; }
+/* Spaced-out letters break the joins of Arabic script. */
+[dir='rtl'] .scm-section,
+[dir='rtl'] .scm-kicker,
+[dir='rtl'] .sb-section,
+[dir='rtl'] .settings-subhead,
+[dir='rtl'] .ext-facts dt { letter-spacing: 0; }
+[dir='rtl'] .sb-section[aria-expanded='false'] .sb-section-caret { transform: rotate(90deg); }
+/* The shortcut is pinned left-to-right, so its own "start" is the wrong side of an Arabic row. */
+[dir='rtl'] .palette-hint { margin-inline-start: 0; margin-right: auto; }

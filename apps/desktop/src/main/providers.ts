@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { getApiKey } from './keyvault'
 import { getAirGap } from './policy'
 import { errMessage } from './util'
+import type { Said } from '../shared/say'
 
 /**
  * Model-agnostic provider layer. Anthropic uses its own SDK; every other
@@ -75,11 +76,11 @@ const OPENCODE_FREE_IDS = new Set([
  * the free-text field with a real dropdown instead of guessing/hardcoding the list.
  */
 export async function opencodeModels(): Promise<
-  { ok: true; models: { id: string; free: boolean }[] } | { ok: false; error: string }
+  { ok: true; models: { id: string; free: boolean }[] } | { ok: false; error: string; said?: Said[] }
 > {
   try {
     const res = await fetch('https://opencode.ai/zen/v1/models')
-    if (!res.ok) return { ok: false, error: `OpenCode Zen returned ${res.status}` }
+    if (!res.ok) return { ok: false, error: `OpenCode Zen returned ${res.status}`, said: [{ code: '@settings.err.zen', vars: { status: res.status } }] }
     const body = (await res.json()) as { data: { id: string }[] }
     return { ok: true, models: body.data.map((m) => ({ id: m.id, free: OPENCODE_FREE_IDS.has(m.id) })) }
   } catch (e) {

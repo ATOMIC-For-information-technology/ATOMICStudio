@@ -3,6 +3,7 @@ import { Icon } from '../Icon'
 import type { TimelineStep } from './types'
 import { TimelineItem } from './timeline-item'
 import { EmptyState } from './empty-state'
+import { useTranslation } from '../../i18n'
 
 /** Steps beyond this many (newest kept) fold behind an "N earlier steps" row. */
 const FOLD_AFTER = 12
@@ -25,6 +26,7 @@ export function ExecutionTimeline({
 }): React.JSX.Element {
   const endRef = useRef<HTMLDivElement>(null)
   const [showOlder, setShowOlder] = useState(false)
+  const { t, tf } = useTranslation()
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
@@ -33,7 +35,7 @@ export function ExecutionTimeline({
   if (steps.length === 0) {
     // The clock, not the compass — Active Context's empty state already uses the compass, and both sections
     // are empty (and therefore both visible) at the start of every session.
-    return <EmptyState icon="clock" text="Execution steps will appear here as the agent works." />
+    return <EmptyState icon="clock" text={t('agent.timeline.empty')} />
   }
 
   const older = steps.length > FOLD_AFTER ? steps.slice(0, steps.length - FOLD_AFTER) : []
@@ -45,7 +47,7 @@ export function ExecutionTimeline({
       {older.length > 0 && (
         <button type="button" className="ap-tl-fold" onClick={() => setShowOlder((o) => !o)}>
           <span className={`ap-tl-caret ${showOlder ? 'open' : ''}`}><Icon name="chevron-right" size={11} /></span>
-          {showOlder ? `Hide ${older.length} earlier steps` : `${older.length} earlier steps`}
+          {showOlder ? tf('agent.timeline.hideEarlier', { n: older.length }) : tf('agent.timeline.earlier', { n: older.length })}
         </button>
       )}
       {showOlder && older.map((s) => <TimelineItem key={s.id} step={s} startedAt={startedAt ?? null} />)}

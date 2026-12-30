@@ -20,8 +20,10 @@ import * as insight from './insight'
 import { ledgerList, ledgerSearch } from './ledger'
 import { scanProject } from './security'
 import { dependencyAudit } from './dependency'
+import { measureBundle, setBundleOutput } from './buildmetrics'
 import { scaffoldTest } from './testgen'
 import { runbook } from './runbook'
+import { publishPlan as appPublishPlan } from './publish'
 import { buildComplianceReport } from './compliance'
 import { addDecision, listDecisions } from './decisions'
 import { analyticsRecord, analyticsList } from './analytics'
@@ -43,6 +45,7 @@ import { execStream, type RunHandle } from './terminal'
 import { watchProject, watchGitDir } from './watcher'
 import * as pty from './pty'
 import { buildMenu, setMenuState } from './menu'
+import { mainTranslator } from './language'
 import * as mcp from './mcp'
 import * as extensions from './extensions'
 import * as previewctl from './previewctl'
@@ -225,7 +228,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.openProject, async (e): Promise<ProjectInfo | null> => {
     const win = BrowserWindow.fromWebContents(e.sender)
     const result = await dialog.showOpenDialog(win!, {
-      title: 'Open a project folder',
+      title: mainTranslator().t('menu.dialog.openProject'),
       properties: ['openDirectory']
     })
     if (result.canceled || result.filePaths.length === 0) return null
@@ -280,7 +283,7 @@ function registerIpc(): void {
     impact.configAdvisory(Array.isArray(paths) ? paths : [])
   )
   ipcMain.handle(IPC.blastRadius, async (_e, root: string, paths: string[]) =>
-    impact.blastRadius(root, Array.isArray(paths) ? paths : [])
+    impact.blastRadiusWithChurn(root, Array.isArray(paths) ? paths : [])
   )
   ipcMain.handle(IPC.explainProject, async (_e, root: string, provider: string, model?: string) => insight.explainProject(root, provider, model))
   ipcMain.handle(IPC.draftGitText, async (_e, kind: insight.GitDraftKind, projectPath: string, provider: string, model?: string) => {
@@ -312,8 +315,8 @@ function registerIpc(): void {
     media.generate({
       ...req,
       // Progress goes back to the window that asked, so a second window isn't narrated at.
-      onProgress: (note) => {
-        if (!e.sender.isDestroyed()) e.sender.send(IPC.mediaProgress, { note })
+      onProgress: (note, said) => {
+        if (!e.sender.isDestroyed()) e.sender.send(IPC.mediaProgress, { note, said })
       }
     })
   )
@@ -354,21 +357,24 @@ function registerIpc(): void {
   )
   ipcMain.handle(IPC.securityScan, async (_e, project: string) => scanProject(project))
   ipcMain.handle(IPC.dependencyAudit, async (_e, project: string) => dependencyAudit(project))
+  ipcMain.handle(IPC.measureBundle, async (_e, root: string) => measureBundle(root))
+  ipcMain.handle(IPC.setBundleOutput, async (_e, root: string, outputDir: string | null) => setBundleOutput(root, outputDir))
   ipcMain.handle(IPC.generateTests, async (_e, root: string, srcRel: string) => {
     const res = scaffoldTest(root, srcRel)
-    if ('error' in res) return { ok: false, error: res.error }
+    if ('error' in res) return { ok: false, error: res.error, said: res.said }
     // Write the new test file (fsService.writeFile snapshots → one-click Undo removes it).
     const w = fsService.writeFile(root, res.path, res.content)
     return w.ok ? { ok: true, path: res.path } : { ok: false, error: w.error }
   })
   ipcMain.handle(IPC.runbook, async (_e, root: string) => runbook(root))
+  ipcMain.handle(IPC.publishPlan, async (_e, root: string) => appPublishPlan(root))
   ipcMain.handle(IPC.complianceExport, async (e, project: string) => {
     // Bundle the three trust surfaces (fresh scan + ledger + audit tail) into a
     // Markdown report the user saves wherever they choose. Records the export.
     const report = buildComplianceReport(basename(project), Date.now(), scanProject(project), ledgerList(project, 1000), auditTail(200))
     const win = BrowserWindow.fromWebContents(e.sender)
     const res = await dialog.showSaveDialog(win!, {
-      title: 'Save compliance report',
+      title: mainTranslator().t('menu.dialog.compliance'),
       defaultPath: `compliance-${basename(project) || 'project'}.md`,
       filters: [{ name: 'Markdown', extensions: ['md'] }]
     })
@@ -603,8 +609,8 @@ function registerIpc(): void {
   ipcMain.handle(IPC.extensionInstallFolder, async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender)
     const picked = await dialog.showOpenDialog(win!, {
-      title: 'Choose an extension folder',
-      message: 'Pick a folder containing atomic-extension.json',
+      title: mainTranslator().t('menu.dialog.extTitle'),
+      message: mainTranslator().t('menu.dialog.extMessage'),
       properties: ['openDirectory']
     })
     if (picked.canceled || !picked.filePaths[0]) return { ok: false, error: 'cancelled' }
@@ -645,7 +651,7 @@ function registerIpc(): void {
   // ---- Enterprise: GitHub / git ----
   ipcMain.handle(IPC.ghUser, async () => gh.ghUser())
   ipcMain.handle(IPC.pickFolder, async (e) => {
-    const res = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, { title: 'Choose a folder', properties: ['openDirectory', 'createDirectory'] })
+    const res = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, { title: mainTranslator().t('menu.dialog.folder'), properties: ['openDirectory', 'createDirectory'] })
     return res.canceled || !res.filePaths.length ? null : res.filePaths[0]
   })
   ipcMain.handle(IPC.gitInfo, async (_e, projectPath: string) => gh.gitInfo(projectPath))
@@ -707,14 +713,14 @@ function registerIpc(): void {
     // layer — reached first, free to phrase the message for the renderer — and is kept
     // deliberately redundant with the inner one rather than trusted alone: do not "simplify" one
     // of the two away.
-    if (identityRequired()) return { ok: false, error: 'Your organisation manages this setting.' }
+    if (identityRequired()) return { ok: false, error: 'Your organisation manages this setting.', said: [{ code: '@settings.git.managed' }] }
     return gh.saveServerConfig(server)
   })
   ipcMain.handle(IPC.gitServerTest, async (_e, server: GitServer) => preflight(server))
   ipcMain.handle(IPC.gitServerKey, async () => ensureKey())
   ipcMain.handle(IPC.gitPublishPlan, async (_e, projectPath: string, name: string) => {
     const s = gh.serverConfig()
-    if (!s) return { error: 'No git server is configured yet.' }
+    if (!s) return { error: 'No git server is configured yet.', said: [{ code: '@scm.err.noServer' }] }
     try {
       return await publishPlan(s, projectPath, name)
     } catch (e) {
@@ -723,7 +729,7 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.gitPublishRun, async (_e, projectPath: string, name: string) => {
     const s = gh.serverConfig()
-    if (!s) return { ok: false, pushed: false, error: 'No git server is configured yet.' }
+    if (!s) return { ok: false, pushed: false, error: 'No git server is configured yet.', said: [{ code: '@scm.err.noServer' }] }
     return publishRun(s, projectPath, name)
   })
   ipcMain.handle(IPC.gitMerge, async (_e, projectPath: string, branch: string) => gh.gitMerge(projectPath, branch))
@@ -878,12 +884,12 @@ function guardUnsavedOnClose(win: BrowserWindow): void {
   win.webContents.on('will-prevent-unload', (event) => {
     const choice = dialog.showMessageBoxSync(win, {
       type: 'warning',
-      buttons: ['Keep editing', 'Close and lose my typing'],
+      buttons: [mainTranslator().t('menu.dialog.keepEditing'), mainTranslator().t('menu.dialog.closeLose')],
       defaultId: 0,
       cancelId: 0,
-      title: 'Unsaved work',
-      message: 'You have typing that was never saved.',
-      detail: 'It only exists in the editor — closing now throws it away and nothing can bring it back.'
+      title: mainTranslator().t('menu.dialog.unsavedTitle'),
+      message: mainTranslator().t('menu.dialog.unsaved'),
+      detail: mainTranslator().t('menu.dialog.unsavedDetail')
     })
     if (choice === 1) event.preventDefault() // preventDefault here = allow the close to proceed
   })

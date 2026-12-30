@@ -1,6 +1,7 @@
 import React from 'react'
 import { key } from '../keys'
 import { Icon } from './Icon'
+import { useTranslation } from '../i18n'
 import type { ModeSurface } from '../../../shared/mode'
 
 export type SidebarView = 'explorer' | 'scm' | 'extensions' | 'media' | 'account' | null
@@ -42,18 +43,19 @@ export function ActivityBar({
   surface,
   hasProject
 }: Props): React.JSX.Element {
+  const { t, tf } = useTranslation()
   const toggleView = (view: 'explorer' | 'scm' | 'extensions' | 'media' | 'account'): void => {
     onSidebarViewChange(sidebarView === view ? null : view)
   }
 
   return (
-    <nav className="activity-bar" aria-label="Main">
+    <nav className="activity-bar" aria-label={t('shell.rail.nav')}>
       <button
         type="button"
         className={`ab-btn ${sidebarView === 'explorer' ? 'active' : ''}`}
         onClick={() => toggleView('explorer')}
-        title={surface.labels.files}
-        aria-label={surface.labels.files}
+        title={t(`shell.files.${surface.mode}`)}
+        aria-label={t(`shell.files.${surface.mode}`)}
         aria-pressed={sidebarView === 'explorer'}
       >
         <Icon name="file-text" size={24} />
@@ -63,8 +65,8 @@ export function ActivityBar({
           type="button"
           className="ab-btn"
           onClick={onOpenSearch}
-          title={`Search Everywhere (${key('P')})`}
-          aria-label={`Search everywhere (${key('P')})`}
+          title={tf('shell.rail.search', { keys: key('P') })}
+          aria-label={tf('shell.rail.searchAria', { keys: key('P') })}
         >
           <Icon name="search" size={24} />
         </button>
@@ -77,8 +79,8 @@ export function ActivityBar({
           type="button"
           className={`ab-btn ${sidebarView === 'scm' ? 'active' : ''}`}
           onClick={() => toggleView('scm')}
-          title={`Source Control (${key('G', { shift: true })})`}
-          aria-label={`Source Control (${key('G', { shift: true })})`}
+          title={tf('shell.rail.scm', { keys: key('G', { shift: true }) })}
+          aria-label={tf('shell.rail.scm', { keys: key('G', { shift: true }) })}
           aria-pressed={sidebarView === 'scm'}
         >
           <Icon name="git-branch" size={24} />
@@ -89,8 +91,8 @@ export function ActivityBar({
           type="button"
           className={`ab-btn ${sidebarView === 'extensions' ? 'active' : ''}`}
           onClick={() => toggleView('extensions')}
-          title="Extensions"
-          aria-label="Extensions"
+          title={t('shell.rail.extensions')}
+          aria-label={t('shell.rail.extensions')}
           aria-pressed={sidebarView === 'extensions'}
         >
           <Icon name="puzzle" size={24} />
@@ -103,8 +105,8 @@ export function ActivityBar({
         type="button"
         className={`ab-btn ${sidebarView === 'media' ? 'active' : ''}`}
         onClick={() => toggleView('media')}
-        title="Create images & video"
-        aria-label="Create images and video"
+        title={t('shell.rail.create')}
+        aria-label={t('shell.rail.createAria')}
         aria-pressed={sidebarView === 'media'}
       >
         <Icon name="image" size={24} />
@@ -115,8 +117,8 @@ export function ActivityBar({
           className={`ab-btn ${terminalOpen ? 'active' : ''}`}
           onClick={onToggleTerminal}
           disabled={!hasProject}
-          title={hasProject ? 'Terminal' : 'Terminal — open a project first'}
-          aria-label="Terminal"
+          title={hasProject ? t('shell.rail.terminal') : t('shell.rail.terminalNeedsProject')}
+          aria-label={t('shell.rail.terminal')}
           aria-pressed={terminalOpen}
         >
           <Icon name="terminal" size={24} />
@@ -130,8 +132,8 @@ export function ActivityBar({
         type="button"
         className={`ab-btn ${sidebarView === 'account' ? 'active' : ''}`}
         onClick={() => toggleView('account')}
-        title="Account — who you're signed in as"
-        aria-label="Account — who you're signed in as"
+        title={t('shell.rail.account')}
+        aria-label={t('shell.rail.account')}
         aria-pressed={sidebarView === 'account'}
       >
         <Icon name="user" size={24} />
@@ -140,8 +142,8 @@ export function ActivityBar({
         type="button"
         className="ab-btn"
         onClick={onOpenSettings}
-        title="Settings"
-        aria-label="Settings"
+        title={t('shell.rail.settings')}
+        aria-label={t('shell.rail.settings')}
       >
         <Icon name="settings" size={24} />
       </button>
