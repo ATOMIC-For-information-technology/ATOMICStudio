@@ -1523,7 +1523,7 @@ export interface StudioApi {
   tabClose: (id: number) => Promise<void>
   /** This page let go of its project because its tab was closed. */
   tabRelease: () => Promise<void>
-  tabReport: (info: Omit<ProjectTab, 'id'>) => Promise<void>
+  tabReport: (info: Omit<ProjectTab, 'id'> & { dirty: boolean }) => Promise<void>
   onTabsChanged: (cb: (state: { self: number; tabs: ProjectTab[] }) => void) => () => void
   onTabCloseSelf: (cb: () => void) => () => void
   indexSearch: (root: string, query: string) => Promise<IndexHit[]>

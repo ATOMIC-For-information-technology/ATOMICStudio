@@ -2030,6 +2030,15 @@ async function run() {
     const realAsk = dialog.showMessageBoxSync
     try {
       const mine = await js(`document.querySelector('.command-center, .topbar')?.textContent || ''`)
+      // One project open: its tab already carries the project's name and can be renamed.
+      if ((await js(`document.querySelector('.tab-preview-name')?.textContent`)) !== 'hello-vite') throw new Error('the project tab must show the project name')
+      await clickSel('.tab-preview')
+      await waitFor(`!!document.querySelector('.tab-preview.active')`, { what: 'the project tab in front' })
+      await clickSel('.tab-preview-name')
+      await waitFor(`!!document.querySelector('.tab-preview .rename-input')`, { what: 'renaming with one project open' })
+      await js(`document.querySelector('.rename-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`)
+      await waitFor(`!document.querySelector('.rename-input')`, { what: 'rename cancelled' })
+      await shot('project-tab-single')
       await clickSel('.tab-add')
       const tab = await waitFor(() => extras()[0], { what: 'the new tab' })
       if (BrowserWindow.getAllWindows().length !== windows) throw new Error('+ must not open a window')
@@ -2099,6 +2108,7 @@ async function run() {
       await waitFor(() => asked === 2, { what: 'the question on closing the window' })
       await sleep(500)
       if (win.isDestroyed() || tab.isDestroyed()) throw new Error('the window closed over unsaved typing')
+      if (asked !== 2) throw new Error(`asked ${asked - 1} times for one window`)
       dialog.showMessageBoxSync = () => 1
       await js(`document.querySelector('.tab-project .tab-close').click(); true`)
       await waitFor(() => extras().length === 0, { what: 'the second tab closed' })

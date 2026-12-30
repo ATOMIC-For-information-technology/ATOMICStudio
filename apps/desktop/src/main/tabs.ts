@@ -1,4 +1,4 @@
-import { app, BrowserWindow, WebContentsView, type WebContents } from 'electron'
+import { BrowserWindow, WebContentsView, type WebContents } from 'electron'
 import { IPC } from '../shared/ipc'
 import type { ProjectTab } from '../shared/types'
 
@@ -18,6 +18,10 @@ interface Tab {
   name: string | null
   path: string | null
   status: string
+  /** It has typing that is not on disk. */
+  dirty: boolean
+  /** The user agreed to lose it. */
+  agreed: boolean
 }
 interface Group {
   win: BrowserWindow
@@ -26,12 +30,8 @@ interface Group {
 }
 
 const groups = new Map<number, Group>()
-let quitting = false
-app.on('before-quit', () => {
-  quitting = true
-})
 
-const newTab = (wc: WebContents, view: WebContentsView | null): Tab => ({ wc, view, name: null, path: null, status: 'idle' })
+const newTab = (wc: WebContents, view: WebContentsView | null): Tab => ({ wc, view, name: null, path: null, status: 'idle', dirty: false, agreed: false })
 const groupOf = (wc: WebContents): Group | undefined => [...groups.values()].find((g) => g.tabs.some((t) => t.wc === wc))
 const alive = (wc: WebContents): boolean => !wc.isDestroyed()
 
@@ -90,20 +90,17 @@ export function registerWindow(win: BrowserWindow): void {
   }
   win.on('resize', fit)
   win.on('focus', () => onShown(g.active.wc))
-  /* Closing a window only asks its OWN page about unsaved work. Close the other tabs first, one at a
-     time, so each gets its question; the first "Keep editing" keeps the window. */
+  // Every tab with unsaved typing gets its question; one "Keep editing" keeps the whole window.
   win.on('close', (e) => {
-    const extra = g.tabs.find((t) => t.view)
-    if (!extra) return
+    if (g.tabs.every((t) => mayClose(g, t))) return
+    for (const t of g.tabs) t.agreed = false
     e.preventDefault()
-    const resume = quitting
-    void closeView(g, extra).then((closed) => {
-      if (!closed) quitting = false
-      else if (resume) app.quit()
-      else win.close()
-    })
   })
-  win.on('closed', () => groups.delete(id))
+  win.on('closed', () => {
+    groups.delete(id)
+    // A window does not take the pages laid over it with it.
+    for (const t of g.tabs) if (t.view && alive(t.wc)) t.wc.close()
+  })
 }
 
 export function addTab(from: WebContents, view: WebContentsView): void {
@@ -133,21 +130,35 @@ function drop(g: Group, tab: Tab): void {
   show(g, g.tabs[at] ?? open[open.length - 1] ?? g.tabs[0])
 }
 
-/** Resolves true once the tab is gone, false if the user chose to keep editing. */
-function closeView(g: Group, tab: Tab): Promise<boolean> {
+let askUnsaved: (win: BrowserWindow) => boolean = () => true
+/** How to ask about unsaved typing: true means "close and lose it". */
+export function onAskUnsaved(ask: (win: BrowserWindow) => boolean): void {
+  askUnsaved = ask
+}
+
+/**
+ * May this page close? Each page reports whether it has unsaved typing, so every tab of a window can be
+ * asked about before any of them goes. The page's own `beforeunload` stays as the second net.
+ */
+function mayClose(g: Group, tab: Tab): boolean {
+  if (!tab.dirty) return true
   show(g, tab) // the question must be asked over the work it is about
-  return new Promise((resolve) => {
-    // Registered after the unsaved-work guard, so its answer is already on the event.
-    const kept = (e: Electron.Event): void => {
-      if (e.defaultPrevented) return
-      tab.wc.off('destroyed', gone)
-      resolve(false)
-    }
-    const gone = (): void => resolve(true)
-    tab.wc.once('will-prevent-unload', kept)
-    tab.wc.once('destroyed', gone)
-    tab.wc.close({ waitForBeforeUnload: true })
-  })
+  tab.agreed = askUnsaved(g.win)
+  return tab.agreed
+}
+
+/** The user has already said this page's unsaved typing may go, so do not ask a second time. */
+export function hasAgreed(wc: WebContents): boolean {
+  return !!groupOf(wc)?.tabs.find((t) => t.wc === wc)?.agreed
+}
+
+/** "Keep editing": whatever was agreed for this window no longer stands. */
+export function keepEditing(wc: WebContents): void {
+  for (const t of groupOf(wc)?.tabs ?? []) t.agreed = false
+}
+
+function closeView(g: Group, tab: Tab): void {
+  if (mayClose(g, tab)) tab.wc.close({ waitForBeforeUnload: !tab.agreed })
 }
 
 export function activateTab(from: WebContents, id: number): void {
@@ -160,7 +171,7 @@ export function closeTab(from: WebContents, id: number): void {
   const g = groupOf(from)
   const tab = g?.tabs.find((t) => t.wc.id === id)
   if (!g || !tab) return
-  if (tab.view) void closeView(g, tab)
+  if (tab.view) closeView(g, tab)
   else {
     // The host page asks about its own unsaved work, then answers with `releaseTab`.
     show(g, tab)
@@ -175,12 +186,13 @@ export function releaseTab(wc: WebContents): void {
   if (g && next) show(g, next)
 }
 
-export function reportTab(wc: WebContents, info: { name: string | null; path: string | null; status: string }): void {
+export function reportTab(wc: WebContents, info: { name: string | null; path: string | null; status: string; dirty: boolean }): void {
   const g = groupOf(wc)
   const tab = g?.tabs.find((t) => t.wc === wc)
   if (!g || !tab) return
   tab.name = info.name
   tab.path = info.path
   tab.status = info.status
+  tab.dirty = info.dirty
   publish(g)
 }

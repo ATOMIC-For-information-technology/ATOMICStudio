@@ -296,6 +296,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.tabReport, async (e, info: Parameters<typeof projectTabs.reportTab>[1]) =>
     projectTabs.reportTab(e.sender, info)
   )
+  projectTabs.onAskUnsaved(askToLoseTyping)
   projectTabs.onTabShown((wc) => {
     const state = menuStates.get(wc.id)
     if (state) setMenuState(state)
@@ -925,17 +926,23 @@ app.on('window-all-closed', () => {
  */
 function guardUnsavedOnClose(wc: Electron.WebContents, win: BrowserWindow): void {
   wc.on('will-prevent-unload', (event) => {
-    const choice = dialog.showMessageBoxSync(win, {
-      type: 'warning',
-      buttons: [mainTranslator().t('menu.dialog.keepEditing'), mainTranslator().t('menu.dialog.closeLose')],
-      defaultId: 0,
-      cancelId: 0,
-      title: mainTranslator().t('menu.dialog.unsavedTitle'),
-      message: mainTranslator().t('menu.dialog.unsaved'),
-      detail: mainTranslator().t('menu.dialog.unsavedDetail')
-    })
-    if (choice === 1) event.preventDefault() // preventDefault here = allow the close to proceed
+    // preventDefault here = allow the close to proceed
+    if (projectTabs.hasAgreed(wc) || askToLoseTyping(win)) event.preventDefault()
+    else projectTabs.keepEditing(wc)
   })
+}
+
+function askToLoseTyping(win: BrowserWindow): boolean {
+  const choice = dialog.showMessageBoxSync(win, {
+    type: 'warning',
+    buttons: [mainTranslator().t('menu.dialog.keepEditing'), mainTranslator().t('menu.dialog.closeLose')],
+    defaultId: 0,
+    cancelId: 0,
+    title: mainTranslator().t('menu.dialog.unsavedTitle'),
+    message: mainTranslator().t('menu.dialog.unsaved'),
+    detail: mainTranslator().t('menu.dialog.unsavedDetail')
+  })
+  return choice === 1
 }
 
 // 'will-quit' fires only once every window has actually agreed to close. Stopping the dev servers in

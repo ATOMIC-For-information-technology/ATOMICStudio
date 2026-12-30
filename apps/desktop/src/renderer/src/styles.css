@@ -3373,7 +3373,8 @@ body {
 .tab-close { width: 20px; height: 20px; border-radius: var(--r-1); }
 .tab-close:hover { background: var(--hover); }
 .tab-preview { background: var(--wb-tab-inactive-bg); }
-.tab-preview-name { color: var(--muted); cursor: text; }
+.tab-preview-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-preview.active .tab-preview-name { cursor: text; }
 .term-tab.active .term-tab-name { cursor: text; }
 .rename-input {
   min-width: 0;

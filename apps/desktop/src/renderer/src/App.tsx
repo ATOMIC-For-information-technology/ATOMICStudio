@@ -1036,7 +1036,8 @@ export function App(): React.JSX.Element {
   // unsaved buffers instantly. beforeunload is the only hook that can stop a native window close; main
   // turns the resulting 'will-prevent-unload' into a real Save/Discard/Cancel choice.
   const dirtyCount = tabs.filter((t) => t.dirty).length
-  useEffect(() => {
+  // Layout effect: armed in the same step that draws the unsaved dot, with no gap to close a tab in.
+  useLayoutEffect(() => {
     if (!dirtyCount) return
     const onBeforeUnload = (e: BeforeUnloadEvent): void => {
       e.preventDefault()
@@ -1101,9 +1102,10 @@ export function App(): React.JSX.Element {
     localStorage.setItem('studio.tabNames', JSON.stringify(saved))
     setTabNames(saved)
   }
-  useEffect(() => {
-    void window.studio.tabReport({ name: projectTabName, path: project?.path ?? null, status: server.status })
-  }, [project, projectTabName, server.status])
+  // Layout effect for the same reason: main asks about unsaved typing from what this reports.
+  useLayoutEffect(() => {
+    void window.studio.tabReport({ name: projectTabName, path: project?.path ?? null, status: server.status, dirty: dirtyCount > 0 })
+  }, [project, projectTabName, server.status, dirtyCount])
   useEffect(
     () =>
       window.studio.onTabCloseSelf(() =>
@@ -2465,22 +2467,22 @@ export function App(): React.JSX.Element {
                 onKeyDown={onTabKeyDown}
                 role="tab"
                 aria-selected={activeTab === PREVIEW_TAB}
+                title={tr('shell.tabs.preview')}
                 tabIndex={activeTab === PREVIEW_TAB ? 0 : -1}
               >
-                <span className={`badge badge-${server.status}`} aria-hidden="true" /> {tr('shell.tabs.preview')}
+                <span className={`badge badge-${server.status}`} aria-hidden="true" />
+                {/* This tab IS the project, so it carries the project's name. */}
+                <RenameName
+                  name={projectTabName ?? project.name}
+                  current={activeTab === PREVIEW_TAB}
+                  className="tab-preview-name"
+                  onRename={(name) => renameProjectTab(project.path, name)}
+                />
                 {/* The dot's colour is the only thing that says whether the preview is running; this
                     is that same fact, for anyone who can't see the colour. */}
-                <span className="sr-only"> — {statusPreviewText}</span>
+                <span className="sr-only"> — {tr('shell.tabs.preview')} — {statusPreviewText}</span>
                 {projectTabs.tabs.length > 1 && (
-                  <>
-                    <RenameName
-                      name={projectTabName ?? project.name}
-                      current
-                      className="tab-name tab-preview-name"
-                      onRename={(name) => renameProjectTab(project.path, name)}
-                    />
-                    <CloseProjectTab id={projectTabs.self} label={trf('shell.tabs.close', { name: speaker.ltr(projectTabName ?? project.name) })} />
-                  </>
+                  <CloseProjectTab id={projectTabs.self} label={trf('shell.tabs.close', { name: speaker.ltr(projectTabName ?? project.name) })} />
                 )}
               </div>
               </ProjectTabs>
