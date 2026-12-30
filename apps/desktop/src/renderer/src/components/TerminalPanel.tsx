@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { Terminal } from '@xterm/xterm'
 import { Icon } from './Icon'
 import { XtermView } from './XtermView'
+import { RenameName } from './RenameName'
 import { Menu, type MenuEntry } from './git-panel'
 import { useTranslation } from '../i18n'
 import { speak, type Said } from '../../../shared/say'
@@ -17,6 +18,8 @@ interface TermTab {
   id: number
   /** Its place in the list — "Terminal 2". The words around the number are chosen when it is drawn. */
   n: number
+  /** What the user called it, in place of "Terminal 2". */
+  name?: string
   /** PTY session id in the main process; null until it starts (or if it failed to). */
   ptyId: number | null
   error: string | null
@@ -257,7 +260,7 @@ export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props):
      Deliberately NOT copied from the reference: the profile chevron (this app has no shell
      profiles), the split control (no split panes), and a second close button (the panel header
      already carries one). A control that cannot do anything is worse than a missing one. */
-  const nameOf = (x: TermTab): string => tf('tools.terminal.tab', { n: x.n })
+  const nameOf = (x: TermTab): string => x.name || tf('tools.terminal.tab', { n: x.n })
   const errorOf = (x: TermTab): string => speak(tr, x.said, x.error ?? '')
   const current = tabs.find((x) => x.id === active)
   const moreEntries: MenuEntry[] = [
@@ -375,7 +378,12 @@ export function TerminalPanel({ projectPath, providerId, model, onMsg }: Props):
                 data-pty={x.ptyId != null ? String(x.ptyId) : x.error ? 'error' : 'starting'}
               >
                 <Icon name="terminal" size={13} className="term-tab-icon" />
-                <span className="term-tab-name">{nameOf(x)}</span>
+                <RenameName
+                  name={nameOf(x)}
+                  current={x.id === active}
+                  className="term-tab-name"
+                  onRename={(name) => setTabs((prev) => prev.map((y) => (y.id === x.id ? { ...y, name: name || undefined } : y)))}
+                />
                 {x.error && <span className="sr-only"> — {errorOf(x)}</span>}
                 {tabs.length > 1 && (
                   <button

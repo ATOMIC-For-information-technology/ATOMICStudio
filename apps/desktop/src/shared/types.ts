@@ -1503,12 +1503,29 @@ export interface WsSnapshotInfo {
 }
 
 /** The API exposed to the renderer via contextBridge (window.studio). */
+/** One project tab, as the tab strip shows it. `name` is null while it is on the start screen. */
+export interface ProjectTab {
+  id: number
+  name: string | null
+  path: string | null
+  status: string
+}
+
 export interface StudioApi {
   openProject: () => Promise<ProjectInfo | null>
   openProjectAt: (path: string) => Promise<ProjectInfo | null>
   createProject: (parentDir: string, name: string, template: string) => Promise<{ ok: boolean; path?: string; error?: string }>
   listProjectTemplates: () => Promise<{ id: string; label: string }[]>
   newWindow: () => Promise<void>
+  /** Project tabs: several projects in this window, each with its own preview and files. */
+  tabNew: () => Promise<void>
+  tabActivate: (id: number) => Promise<void>
+  tabClose: (id: number) => Promise<void>
+  /** This page let go of its project because its tab was closed. */
+  tabRelease: () => Promise<void>
+  tabReport: (info: Omit<ProjectTab, 'id'>) => Promise<void>
+  onTabsChanged: (cb: (state: { self: number; tabs: ProjectTab[] }) => void) => () => void
+  onTabCloseSelf: (cb: () => void) => () => void
   indexSearch: (root: string, query: string) => Promise<IndexHit[]>
   dockerInfo: (projectPath: string) => Promise<{ composeFile: string | null; available: boolean }>
   dockerCompose: (projectPath: string, action: 'up' | 'down' | 'ps') => Promise<{ ok: boolean; output: string; said?: import('./say').Said[] }>

@@ -893,7 +893,7 @@ export async function startAgent(req: AgentRunRequest, emit: (ev: AgentEvent) =>
           const sp = parsed.arg.indexOf(' ')
           const target = action === 'type' && sp > 0 ? parsed.arg.slice(0, sp) : parsed.arg
           const typed = action === 'type' && sp > 0 ? parsed.arg.slice(sp + 1) : undefined
-          const r = await previewctl.request(action, target, typed)
+          const r = await previewctl.request(action, target, typed, project)
           observation = r.ok ? r.text || 'Done.' : `ERROR: ${r.error}`
           if (r.ok && r.dataUrl) lastSnapshot = r.dataUrl
           emit({ runId, type: 'tool', tool: parsed.tool, detail: (target || 'screenshot').slice(0, 80), ok: r.ok })

@@ -7,6 +7,7 @@ export const menuEn = {
     file: 'File',
     newFile: 'New File…',
     newFolder: 'New Folder…',
+    newTab: 'New Tab',
     newWindow: 'New Window',
     openProject: 'Open Project…',
     newProject: 'New Project…',
@@ -104,6 +105,7 @@ export const menuEn = {
   command: {
     open: 'Open project…',
     newProject: 'New project…',
+    newTab: 'New tab',
     newWindow: 'New window',
     hideSidebar: 'Hide the sidebar',
     showSidebar: 'Show the sidebar',

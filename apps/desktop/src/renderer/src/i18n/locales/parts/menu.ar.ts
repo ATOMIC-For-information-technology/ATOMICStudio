@@ -8,6 +8,7 @@ export const menuAr: DeepPartial<typeof menuEn> = {
     file: 'ملف',
     newFile: 'ملف جديد…',
     newFolder: 'مجلد جديد…',
+    newTab: 'تبويب جديد',
     newWindow: 'نافذة جديدة',
     openProject: 'فتح مشروع…',
     newProject: 'مشروع جديد…',
@@ -105,6 +106,7 @@ export const menuAr: DeepPartial<typeof menuEn> = {
   command: {
     open: 'فتح مشروع…',
     newProject: 'مشروع جديد…',
+    newTab: 'تبويب جديد',
     newWindow: 'نافذة جديدة',
     hideSidebar: 'إخفاء الشريط الجانبي',
     showSidebar: 'إظهار الشريط الجانبي',

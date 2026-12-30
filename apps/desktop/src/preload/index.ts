@@ -19,6 +19,21 @@ const api: StudioApi = {
   createProject: invoke(IPC.createProject),
   listProjectTemplates: invoke(IPC.listProjectTemplates),
   newWindow: invoke(IPC.newWindow),
+  tabNew: invoke(IPC.tabNew),
+  tabActivate: invoke(IPC.tabActivate),
+  tabClose: invoke(IPC.tabClose),
+  tabRelease: invoke(IPC.tabRelease),
+  tabReport: invoke(IPC.tabReport),
+  onTabsChanged: (cb) => {
+    const listener = (_e: unknown, state: Parameters<typeof cb>[0]): void => cb(state)
+    ipcRenderer.on(IPC.tabsChanged, listener)
+    return () => ipcRenderer.removeListener(IPC.tabsChanged, listener)
+  },
+  onTabCloseSelf: (cb) => {
+    const listener = (): void => cb()
+    ipcRenderer.on(IPC.tabCloseSelf, listener)
+    return () => ipcRenderer.removeListener(IPC.tabCloseSelf, listener)
+  },
   indexSearch: invoke(IPC.indexSearch),
   dockerInfo: invoke(IPC.dockerInfo),
   dockerCompose: invoke(IPC.dockerCompose),

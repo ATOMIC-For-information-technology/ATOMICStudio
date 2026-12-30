@@ -1,8 +1,9 @@
-import { app, Menu, BrowserWindow, shell, type MenuItemConstructorOptions } from 'electron'
+import { app, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 import { IPC } from '../shared/ipc'
 import { commandAllowed, modeSurface, DEFAULT_MODE, type StudioMode } from '../shared/mode'
 import { surfaceAllowed, type Role } from '../shared/roles'
 import { mainTranslator, setMainLocale } from './language'
+import { activeContents } from './tabs'
 
 /**
  * The application menu.
@@ -43,8 +44,7 @@ let ctx: Ctx = {
 }
 
 function send(cmd: string): void {
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  if (win && !win.isDestroyed()) win.webContents.send(IPC.menuCommand, cmd)
+  activeContents()?.send(IPC.menuCommand, cmd)
 }
 
 /**
@@ -129,6 +129,7 @@ function template(): MenuItemConstructorOptions[] {
     menu(m('file'), [
       cmd(m('newFile'), 'file.newFile', 'CmdOrCtrl+N', { needsProject: true }),
       cmd(m('newFolder'), 'file.newFolder', undefined, { needsProject: true }),
+      cmd(m('newTab'), 'file.newTab', 'CmdOrCtrl+T'),
       cmd(m('newWindow'), 'file.newWindow', 'Shift+CmdOrCtrl+N'),
       { type: 'separator' },
       cmd(m('openProject'), 'file.open', 'CmdOrCtrl+O'),
