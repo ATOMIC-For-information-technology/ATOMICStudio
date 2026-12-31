@@ -9,6 +9,8 @@ import type { CanvasError, CanvasSelection, SimulatorDevice } from '../../../sha
 const ZOOM_STEPS = [50, 75, 100, 125, 150]
 
 interface Props {
+  projectPath: string
+  codeVersion: number
   url: string | null
   /** Idle/starting/running/error/stopped — so the empty state can say something honest, not just "no preview running". */
   status?: 'idle' | 'starting' | 'running' | 'error' | 'stopped'
@@ -32,7 +34,7 @@ type DeviceMode = 'desktop' | 'iphone' | 'ipad' | 'all'
  * at once, and open the live URL in a REAL iOS Simulator on macOS. Click-to-edit
  * still works via the DeviceFrame webview.
  */
-export function PreviewPane({ url, status, onStart,
+export function PreviewPane({ projectPath, codeVersion, url, status, onStart,
   startLabel, preloadUrl, pickMode, onTogglePick, onSelect, onPickEnd, onError }: Props): React.JSX.Element {
   const { t, tr, codeDir } = useTranslation()
   /* Set on each Arabic sentence, never on the toolbar: the window keeps its left-to-right layout. */
@@ -197,6 +199,8 @@ export function PreviewPane({ url, status, onStart,
         {url ? (
           shown.map((d) => (
             <DeviceFrame
+              projectPath={projectPath}
+              codeVersion={codeVersion}
               key={d.id}
               device={d}
               url={url}

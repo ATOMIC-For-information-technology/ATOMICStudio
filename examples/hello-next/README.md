@@ -43,4 +43,4 @@ npm run build
 1. Open ATOMIC Studio.
 2. Click **Open project** and select `examples/hello-next`.
 3. Click **Run preview** in the top bar to launch the Next.js dev server.
-4. Tell the agent what you want to change. (**Select element** cannot find the source of a Next.js 16 page yet.)
+4. Click **Select element**, click anything on the page, and tell the agent what you want to change.

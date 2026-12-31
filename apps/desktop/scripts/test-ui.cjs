@@ -2890,12 +2890,15 @@ async function run() {
       <button id="sv" style="padding:20px">Svelte button</button>
       <button id="vu" style="padding:20px">Vue button</button>
       <button id="ng" style="padding:20px">Angular button</button>
+      <button id="tp" style="padding:20px">Turbopack button</button>
       <script>
         function FakeButton() {}
         var el = document.getElementById('fb');
         el['__reactFiber$uitest'] = {
           return: { _debugSource: { fileName: '/fake/src/FakeButton.tsx', lineNumber: 7 }, type: FakeButton }
         };
+        // Next.js pages in its default mode: named from the top of the repository
+        document.getElementById('tp')['__reactFiber$uitest'] = { _debugSource: { fileName: '[project]/${path.basename(path.dirname(FIBER_PROJ))}/fiber-fixture/index.html', lineNumber: 3 }, type: 'button' };
         // Svelte dev-mode shape (loc.line is 0-based)
         document.getElementById('sv').__svelte_meta = { loc: { file: 'src/Card.svelte', line: 11, column: 2 } };
         // Vue 3 dev-mode shape
@@ -2958,12 +2961,60 @@ async function run() {
     const vue = await pick('vu')
     if (!vue.includes('AppHeader') || !vue.includes('/fake/src/Header.vue'))
       throw new Error(`vue chip = "${vue}"`)
+    const turbo = await pick('tp')
+    if (!turbo.includes('· index.html:3')) throw new Error(`Turbopack chip = "${turbo}"`)
     const angular = await pick('ng')
     if (!angular.includes('AngularButton') || !angular.includes('src/app/button.component.ts:14'))
       throw new Error(`angular chip = "${angular}"`)
     await clickByText('.topbar-actions .btn', 'Stop')
     await waitFor(`!document.querySelector('.tab-preview .badge-running')`, { what: 'stopped' })
     return `svelte: ${svelte} · vue: ${vue} · angular: ${angular}`
+  })
+
+  await step('15n. Next.js 16: clicking server and browser components finds the exact line', async () => {
+    const realOpen = dialog.showOpenDialog
+    const NEXT = path.join(REPO, 'examples/hello-next')
+    let card = null
+    try {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [NEXT] })
+      await clickByText('.topbar-actions .btn', 'Open project')
+      await waitFor(`document.querySelector('.tab-preview-name')?.textContent === 'hello-next'`, { what: 'the Next.js project' })
+      await clickByText('.topbar-actions .btn', 'Run preview')
+      await waitFor(`!!document.querySelector('.tab-preview .badge-running')`, { timeout: 60000, what: 'the Next.js server' })
+      const guest = await waitFor(() => webContents.getAllWebContents().find((w) => w.getType() === 'webview'), { what: 'the preview' })
+      const lineOf = (file, text) => fs.readFileSync(path.join(NEXT, file), 'utf8').split('\n').findIndex((l) => l.includes(text)) + 1
+      const ready = `(() => { const b = document.querySelector('main button'); return !!b && Object.keys(b).some((k) => k.startsWith('__reactFiber$')) })()`
+      await waitFor(() => guest.executeJavaScript(ready).catch(() => false), { timeout: 60000, what: 'the page to be live' })
+      const got = []
+      const CARD = path.join(NEXT, 'components/Card.tsx')
+      card = fs.readFileSync(CARD, 'utf8')
+      for (const [sel, file, text] of [['h1', 'app/page.tsx', '<h1>'], ['main button', 'components/Card.tsx', '<button'], ['main circle', 'components/Card.tsx', '<circle'], ['main button', 'components/Card.tsx', '<button', 'after an edit']]) {
+        if (got.length === 3) {
+          // Lines move, the page is hot-updated, and the next click must still be exact.
+          fs.writeFileSync(CARD, card.replace('\nexport default', '\n// one\n// two\nexport default').replace('Set it in motion', 'Set it going'))
+          await waitFor(() => guest.executeJavaScript(`document.querySelector('main button')?.textContent.includes('going')`).catch(() => false), { what: 'the hot update' })
+        }
+        await clickByText('.preview-toolbar .btn', 'Select element')
+        await waitFor(() => guest.executeJavaScript(`document.documentElement.getAttribute('data-atomic-picking') === '1'`), { what: 'selecting' })
+        await waitFor(() => guest.executeJavaScript(ready).catch(() => false), { timeout: 20000, what: 'the page to be live again' })
+        await guest.executeJavaScript(`document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); 1`)
+        const chip = await waitFor(`document.querySelector('.sel-chip')?.textContent || ''`, { timeout: 8000, what: `${sel} selection` })
+        const want = `${file}:${lineOf(file, text)}`
+        if (!chip.includes(want)) throw new Error(`${sel}: "${chip}", expected ${want}`)
+        got.push(want)
+        await clickByText('.edit-panel .btn', 'Cancel')
+      }
+      await clickByText('.topbar-actions .btn', 'Stop')
+      await waitFor(`!document.querySelector('.tab-preview .badge-running')`, { what: 'stopped' })
+      return got.join(' · ')
+    } finally {
+      if (card) fs.writeFileSync(path.join(NEXT, 'components/Card.tsx'), card)
+      // The steps after this one work in the fixture that was open before it.
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [FIBER_PROJ] })
+      await clickByText('.topbar-actions .btn', 'Open project')
+      await waitFor(`document.querySelector('.tab-preview-name')?.textContent === 'fiber-fixture'`, { what: 'back to the fixture' })
+      dialog.showOpenDialog = realOpen
+    }
   })
 
   await step('15e. Wave 23: the file tree updates LIVE when a file changes outside the app', async () => {

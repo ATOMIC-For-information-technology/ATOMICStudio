@@ -671,6 +671,43 @@ app.whenReady().then(async () => {
     }
   })
 
+  await step('React 19 traces resolve to the project line: Next.js endpoint, source maps, libraries skipped', async () => {
+    const r19 = (() => {
+      execSync(`"${esbuild}" "${path.join(SRC, 'preload', 'react19-source.ts')}" --outdir="${path.join(WORKDIR, 'preload')}" --format=cjs --platform=node --log-level=silent`, { cwd: REPO })
+      return require(path.join(WORKDIR, 'preload', 'react19-source.js'))
+    })()
+    const root = '/work/my app'
+    const O = 'http://localhost:3000'
+    const stack = (...at) => ['Error: react-stack-top-frame', '    at exports.jsxDEV (http://localhost:3000/lib.js:1:1)', ...at.map((a) => '    at ' + a), '    at Object.react_stack_bottom_frame (http://localhost:3000/lib.js:9:9)', '    at after (http://localhost:3000/a.js:1:1)'].join('\n')
+    // Two lines of compiled code: 2:1 comes from line 3, 2:11 from line 5.
+    const map = { version: 3, sources: ['file:///work/my%20app/components/Card.tsx'], mappings: ';AAEA,UAEA' }
+    const lib = { version: 3, sources: ['file:///work/my%20app/node_modules/x/y.js'], mappings: 'AAAA' }
+    const asked = []
+    const get = async (url, init) => {
+      asked.push(url)
+      if (url.endsWith('/a.js')) return new Response('x\n//# sourceMappingURL=a.js.map')
+      if (url.endsWith('/a.js.map')) return new Response(JSON.stringify({ version: 3, sections: [{ offset: { line: 0, column: 0 }, map: lib }, { offset: { line: 4, column: 0 }, map }] }))
+      if (url.endsWith('/evil.js')) return new Response('//# sourceMappingURL=http://elsewhere.test/m')
+      if (url.endsWith('stack-frames')) {
+        const f = JSON.parse(init.body).frames[0]
+        const file = f.file.includes('page') ? 'app/page.tsx' : '../../packages/ui/Button.tsx'
+        return Response.json([{ status: 'fulfilled', value: { originalStackFrame: f.line1 > 50 ? { file, lineNumber: 8 } : { file, line1: 7 } } }])
+      }
+      throw new Error('unexpected ' + url)
+    }
+    const at = async (...t) => { const s = await r19.resolveTraces(t, root, O, get); return s ? `${s.name}@${s.file}:${s.line}` : 'none' }
+    const eq = (got, want) => { if (got !== want) throw new Error(`${got}, expected ${want}`) }
+    eq(await at({ name: 'svg', stack: stack(`Card (${O}/a.js:6:14)`) }), 'svg@components/Card.tsx:5')
+    eq(await at({ name: 'h1', stack: stack('Page (about://React/Server/file:///x/page.js?3:23:264)') }), 'h1@app/page.tsx:7')
+    eq(await at({ name: 'h1', stack: stack('Page (about://React/Server/file:///x/page.js?3:99:2)') }), 'h1@app/page.tsx:8') // Next.js 15 field names
+    // A library's own markup, and a shared package outside the project, lead to where the project uses them.
+    eq(await at({ name: 'a', stack: stack(`Link (${O}/a.js:1:1)`) }, { name: 'b', stack: stack('Button (about://React/Server/file:///x/ui.js?1:2:3)') }, { name: 'Link', stack: stack(`Card (${O}/a.js:6:1)`) }), 'Link@components/Card.tsx:3')
+    eq(await at({ name: 'x', stack: stack() }), 'none')
+    eq(await at({ name: 'x', stack: stack(`E (${O}/evil.js:1:1)`, 'F (http://elsewhere.test/b.js:1:1)') }), 'none')
+    if (asked.some((u) => !u.startsWith(O))) throw new Error('asked a server that is not the preview')
+    return 'server and browser components, both Next.js field names, libraries skipped, no outside requests'
+  })
+
   await step('plain websites are click-to-edit: every element knows its file and line, and nothing else changes', async () => {
     const page = [
       '<!DOCTYPE html>', '<html><head><title>a < b</title>', '<style>p > b { color: red }</style></head>', '<body class="x">',
